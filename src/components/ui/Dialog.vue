@@ -25,7 +25,7 @@ const open = defineModel('open', { type: Boolean, default: false })
 const props = defineProps({
   title: { type: String, required: true },
   description: { type: String, default: '' },
-  size: { type: String, default: 'md', validator: (value) => ['sm', 'md', 'lg'].includes(value) },
+  size: { type: String, default: 'md', validator: (value) => ['sm', 'md', 'lg', 'xl'].includes(value) },
   sheetOnMobile: { type: Boolean, default: false },
   // Set to false while saving, so Esc, the backdrop and the close button can't interrupt.
   dismissible: { type: Boolean, default: true },
@@ -60,7 +60,7 @@ const overlayClasses = computed(() => [
 
 const panelClasses = computed(() => [
   'dialog-panel flex w-full flex-col overflow-hidden bg-white text-left shadow-2xl outline-none dark:bg-[#252320]',
-  { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl' }[props.size],
+  { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-4xl' }[props.size],
   props.sheetOnMobile ? 'max-h-[92svh] rounded-t-2xl sm:max-h-[90svh] sm:rounded-2xl' : 'max-h-[90svh] rounded-2xl',
 ])
 

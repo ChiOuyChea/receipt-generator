@@ -45,6 +45,10 @@ class StoreReceiptRequest extends FormRequest
             'items.*.name' => ['required', 'string', 'max:255'],
             'items.*.quantity' => ['required', 'numeric', 'decimal:0,3', 'gt:0', 'max:999999'],
             'items.*.unit_price' => ['required', ...$money],
+            // The product a line was tapped from. One that isn't (or no longer is) in the list is
+            // dropped, never refused: a receipt made offline must always save. (The app only ever
+            // sends ids it got from the server, so something that isn't an id at all is refused.)
+            'items.*.product_id' => ['nullable', 'uuid'],
             ...Warranty::itemRules(),
         ];
     }

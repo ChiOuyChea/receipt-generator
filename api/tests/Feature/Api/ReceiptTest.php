@@ -88,7 +88,7 @@ it('stores items and recalculates totals in exact cents', function () {
         ->assertJsonPath('data.origin', 'app')
         ->assertJsonPath('data.created_by.name', $this->staff->name)
         ->assertJsonPath('data.items.1', [
-            'name' => 'Case', 'quantity' => 2, 'unit_price_cents' => 1250,
+            'product_id' => null, 'name' => 'Case', 'quantity' => 2, 'unit_price_cents' => 1250,
             'warranty_value' => null, 'warranty_unit' => null, 'warranty_ends_on' => null,
         ]);
 });

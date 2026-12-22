@@ -35,6 +35,7 @@ class ReceiptResource extends JsonResource
             'created_by' => $this->whenLoaded('creator', fn () => $this->creator ? ['id' => $this->creator->id, 'name' => $this->creator->name] : null),
             'deleted_at' => $this->deleted_at?->toIso8601String(),
             'items' => $this->whenLoaded('items', fn () => $this->items->map(fn ($item) => [
+                'product_id' => $item->product_id,
                 'name' => $item->name,
                 'quantity' => (float) $item->quantity,
                 'unit_price_cents' => $item->unit_price_cents,

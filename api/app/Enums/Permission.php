@@ -15,4 +15,6 @@ enum Permission: string
     case ExportData = 'data.export';
     // Phase 8: tick off that a payment's money arrived (and undo it).
     case ConfirmPayments = 'payments.confirm';
+    // Products: hide one from the receipt screen, or restore it. Staff add and edit products.
+    case HideProducts = 'products.hide';
 }

@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\ProductResource;
 use App\Models\Agreement;
 use App\Models\AgreementPayment;
+use App\Models\Product;
 use App\Models\Receipt;
 use App\Models\ShopSetting;
 use App\Models\User;
@@ -15,8 +17,9 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Owner export (plan §4.3 "Backups"): everything as one JSON file, plus agreements and payments as
- * CSV for a spreadsheet. Streamed in chunks, so a large history doesn't need much memory.
- * Deleted (Trash) records are left out; passwords and sessions are never exported.
+ * CSV for a spreadsheet, and the product list as CSV. Streamed in chunks, so a large history
+ * doesn't need much memory. Deleted (Trash) records are left out; passwords and sessions are never
+ * exported. Hidden products are kept: receipts may point at them. Photos stay on the server.
  */
 class ExportController extends Controller
 {
@@ -36,7 +39,17 @@ class ExportController extends Controller
                 'items' => $r->items->map(fn ($item) => [
                     ...$item->only(['position', 'name', 'quantity', 'unit_price_cents', 'warranty_value', 'warranty_unit']),
                     'warranty_ends_on' => $item->warranty_ends_on?->toDateString(),
+                    // The product the line was sold as (P5), or null for a typed item.
+                    'product_id' => $item->product_id,
                 ])->values(),
+            ]);
+
+            $this->streamArray('products', Product::query()->orderBy('name_key'), fn (Product $p) => [
+                ...$p->only(['id', 'name', 'category', 'price_cents', 'warranty_value', 'warranty_unit', 'created_by', 'updated_by']),
+                'hidden' => $p->isHidden(),
+                'has_photo' => $p->photo_path !== null,
+                'created_at' => $p->created_at?->toIso8601String(),
+                'updated_at' => $p->updated_at?->toIso8601String(),
             ]);
 
             $this->streamArray('agreements', Agreement::query()->with(['payments' => fn ($q) => $q->withCount('slips')->orderBy('paid_on')])->orderBy('number'), fn (Agreement $a) => [
@@ -74,6 +87,19 @@ class ExportController extends Controller
             $a->closed_on?->toDateString(), $a->close_reason, self::money($a->refund_amount_cents),
             $a->payment_every, $a->payment_unit, AgreementLifecycle::for($a)['next_payment_on'],
         ]);
+    }
+
+    /** The product list with its sales (Trash left out), as on the Products page. */
+    public function productsCsv(): StreamedResponse
+    {
+        return $this->csv('products', ['name', 'category', 'price', 'warranty_value', 'warranty_unit', 'hidden', 'has_photo', 'sold', 'sold_last_90_days', 'last_sold_on', 'added_on'],
+            Product::query()->withSales()->orderBy('name_key'),
+            fn (Product $p) => [
+                $p->name, $p->category, self::money($p->price_cents), $p->warranty_value, $p->warranty_unit,
+                $p->isHidden() ? 'yes' : 'no', $p->photo_path !== null ? 'yes' : 'no',
+                ProductResource::number($p->sold_quantity ?? 0), ProductResource::number($p->recent_quantity ?? 0),
+                $p->last_sold_on ?: null, $p->created_at?->toDateString(),
+            ]);
     }
 
     public function paymentsCsv(): StreamedResponse

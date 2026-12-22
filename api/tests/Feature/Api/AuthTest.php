@@ -10,7 +10,7 @@ it('signs in with a username and password, ignoring case and spaces', function (
         ->assertOk()
         ->assertJsonPath('data.username', 'chi')
         ->assertJsonPath('data.role', 'owner')
-        ->assertJsonPath('data.permissions', ['shop.update', 'users.manage', 'records.delete', 'data.export', 'payments.confirm'])
+        ->assertJsonPath('data.permissions', ['shop.update', 'users.manage', 'records.delete', 'data.export', 'payments.confirm', 'products.hide'])
         ->assertJsonMissingPath('data.password');
 
     $this->assertAuthenticatedAs($user, 'web');

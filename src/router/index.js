@@ -15,6 +15,10 @@ const receiptsRoute = { path: '/', name: 'receipts', component: ReceiptPage }
 const todayRoute = { path: '/', name: 'today', component: () => import('../features/today/TodayPage.vue') }
 const apiReceiptsRoute = { path: '/receipts', name: 'receipts', component: ReceiptPage }
 
+// The shop's product list: in the top bar after Receipts, or browser-only mode's Receipt | Products
+// switch.
+const productsRoute = { path: '/products', name: 'products', component: () => import('../features/products/ProductsPage.vue') }
+
 // Unknown paths (old bookmarks, typos) land on the home screen instead of a blank screen.
 const fallbackRoute = { path: '/:pathMatch(.*)*', redirect: '/' }
 
@@ -100,7 +104,9 @@ const apiRoutes = [
 ]
 
 export function buildRoutes(apiEnabled = API_ENABLED) {
-  return apiEnabled ? [todayRoute, apiReceiptsRoute, ...apiRoutes, fallbackRoute] : [receiptsRoute, fallbackRoute]
+  return apiEnabled
+    ? [todayRoute, apiReceiptsRoute, productsRoute, ...apiRoutes, fallbackRoute]
+    : [receiptsRoute, productsRoute, fallbackRoute]
 }
 
 // Kept for tests and existing imports: the routes of the current build.

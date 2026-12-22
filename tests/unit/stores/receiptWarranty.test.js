@@ -15,7 +15,7 @@ afterEach(() => {
 describe('receipt store: warranty', () => {
   it('makes new products without a warranty', () => {
     expect(createProduct()).toMatchObject({ name: '', quantity: '1', unitPrice: '', warranty: null })
-    expect(useReceiptStore(createPinia()).products[0].warranty).toBeNull()
+    expect(useReceiptStore(createPinia()).addProduct().warranty).toBeNull()
   })
 
   it('loads a draft saved before warranties existed', () => {
@@ -31,7 +31,7 @@ describe('receipt store: warranty', () => {
     const pinia = createPinia()
     initStorePersistence(pinia)
     const store = useReceiptStore(pinia)
-    store.updateProduct({ ...store.products[0], warranty: { value: '6', unit: 'month' } })
+    store.updateProduct({ ...store.addProduct(), warranty: { value: '6', unit: 'month' } })
     await nextTick()
 
     expect(JSON.parse(localStorage.getItem(DRAFT_KEY)).products[0].warranty).toEqual({ value: '6', unit: 'month' })
@@ -91,6 +91,7 @@ describe('receipt store: warranty', () => {
 
   it('ignores Apply to all with an unusable warranty', () => {
     const store = useReceiptStore(createPinia())
+    store.addProduct()
     expect(store.applyWarrantyToAll({ value: '', unit: 'month' })).toBeNull()
     expect(store.products[0].warranty).toBeNull()
   })

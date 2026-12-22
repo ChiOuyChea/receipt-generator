@@ -173,3 +173,33 @@ describe('warranties in the receipt mapping', () => {
     expect(draftToEntry('id-3', { ...draft, products: products.slice(1) }).warrantyTerms).toBe('')
   })
 })
+
+describe('product links in the receipt mapping', () => {
+  it('sends which product a tapped line came from, and nothing for a custom item', () => {
+    const body = toApiReceipt({
+      id: 'abc',
+      templateType: 'standard',
+      customerInfo,
+      products: [
+        { id: 'l1', name: 'iPhone 15', quantity: '1', unitPrice: '729.00', warranty: null, productId: 'prod-1' },
+        { id: 'l2', name: 'SIM card', quantity: '1', unitPrice: '5', warranty: null },
+      ],
+    })
+    expect(body.items).toEqual([
+      { product_id: 'prod-1', name: 'iPhone 15', quantity: 1, unit_price: 729 },
+      { name: 'SIM card', quantity: 1, unit_price: 5 },
+    ])
+  })
+
+  it('reads the link back, so Duplicate keeps it', () => {
+    const entry = fromApiReceipt({
+      ...apiReceipt,
+      items: [
+        { product_id: 'prod-1', name: 'iPhone', quantity: 1, unit_price_cents: 119900 },
+        { product_id: null, name: 'Case', quantity: 2, unit_price_cents: 1250 },
+      ],
+    })
+    expect(entry.products[0].productId).toBe('prod-1')
+    expect(entry.products[1]).not.toHaveProperty('productId')
+  })
+})

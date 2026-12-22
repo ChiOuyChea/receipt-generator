@@ -31,3 +31,9 @@ export function formatCents(cents) {
 export function formatCentsForInput(cents) {
   return Number.isFinite(cents) ? inputFormatter.format(cents / 100) : ''
 }
+
+// 35050 → "350.50": an exact decimal string, never a float (what a receipt line's price holds).
+export function centsToDecimal(cents) {
+  const whole = Math.floor(cents / 100)
+  return `${whole}.${String(cents % 100).padStart(2, '0')}`
+}

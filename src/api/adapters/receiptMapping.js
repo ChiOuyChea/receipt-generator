@@ -35,6 +35,8 @@ export function toApiReceipt({ id, products, customerInfo, templateType, warrant
     notes: customerInfo.notes || null,
     ...(terms ? { warranty_terms: terms } : {}),
     items: products.map((product) => ({
+      // Which product a tapped line came from (the server drops one it doesn't know).
+      ...(product.productId ? { product_id: product.productId } : {}),
       name: product.name.trim(),
       quantity: toNumber(product.quantity),
       unit_price: toNumber(product.unitPrice),
@@ -60,6 +62,7 @@ export function fromApiReceipt(receipt) {
       quantity: String(item.quantity),
       unitPrice: amountText(item.unit_price_cents),
       warranty: normalizeWarranty({ value: item.warranty_value, unit: item.warranty_unit }),
+      ...(item.product_id ? { productId: item.product_id } : {}),
     })),
     warrantyTerms: receipt.warranty_terms ?? '',
     customerInfo: {

@@ -4,7 +4,7 @@ import { nextTick } from 'vue'
 import { createPinia } from 'pinia'
 import { createMemoryHistory } from 'vue-router'
 import WarrantyField from '../../../src/components/receipt/WarrantyField.vue'
-import ProductRow from '../../../src/components/receipt/ProductRow.vue'
+import TicketLine from '../../../src/components/receipt/TicketLine.vue'
 import ReceiptPreview from '../../../src/components/receipt/ReceiptPreview.vue'
 import ReceiptPreviewElderly from '../../../src/components/receipt/ReceiptPreviewElderly.vue'
 import App from '../../../src/App.vue'
@@ -18,7 +18,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-// A WarrantyField whose v-model is kept by the test, like ProductRow does.
+// A WarrantyField whose v-model is kept by the test, like a ticket line does.
 function mountField(props = {}, locale = 'en') {
   const wrapper = mount(WarrantyField, {
     props: {
@@ -85,6 +85,18 @@ describe('WarrantyField', () => {
     expect(wrapper.props('modelValue')).toEqual({ value: '7', unit: 'day' })
     expect(preview(wrapper).text()).toBe('until Dec 20, 2026')
     expect(JSON.parse(localStorage.getItem(LAST_WARRANTY_KEY))).toEqual({ value: '7', unit: 'day' })
+    wrapper.unmount()
+  })
+
+  it('can carry its own label and leave the remembered length alone (a product\'s default)', async () => {
+    const wrapper = mountField({ modelValue: { value: '6', unit: 'month' }, label: 'Default warranty', remember: false })
+    expect(wrapper.text()).toContain('Default warranty')
+    expect(checkbox(wrapper).attributes('aria-label')).toBe('Default warranty')
+
+    await chip(wrapper, '7 days').trigger('click')
+
+    expect(wrapper.props('modelValue')).toEqual({ value: '7', unit: 'day' })
+    expect(localStorage.getItem(LAST_WARRANTY_KEY)).toBeNull()
     wrapper.unmount()
   })
 
@@ -250,22 +262,22 @@ describe('WarrantyField', () => {
   })
 })
 
-describe('ProductRow warranty', () => {
-  it('sends the warranty with the rest of the product', async () => {
+describe('ticket line warranty', () => {
+  it('sends the warranty with the rest of the line', async () => {
     const product = createProduct({ id: 'p1', name: 'Phone', unitPrice: '100' })
-    const wrapper = mount(ProductRow, {
-      props: { product, issuedOn: '2026-12-13' },
+    const wrapper = mount(TicketLine, {
+      props: { line: product, issuedOn: '2026-12-13' },
       global: { plugins: [createTestI18n()] },
     })
     await wrapper.find('#warranty-p1').setValue(true)
 
-    expect(wrapper.emitted('update-product')[0][0]).toEqual({ ...product, warranty: { value: '6', unit: 'month' } })
+    expect(wrapper.emitted('update')[0][0]).toEqual({ ...product, warranty: { value: '6', unit: 'month' } })
     wrapper.unmount()
   })
 
-  it('reads a product saved before warranties existed as having none', () => {
-    const wrapper = mount(ProductRow, {
-      props: { product: { id: 'p1', name: 'Old', quantity: '1', unitPrice: '5' } },
+  it('reads a line saved before warranties existed as having none', () => {
+    const wrapper = mount(TicketLine, {
+      props: { line: { id: 'p1', name: 'Old', quantity: '1', unitPrice: '5' } },
       global: { plugins: [createTestI18n()] },
     })
     expect(wrapper.find('#warranty-p1').element.checked).toBe(false)

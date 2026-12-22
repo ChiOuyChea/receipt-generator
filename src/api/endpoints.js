@@ -48,6 +48,29 @@ export const receiptsApi = {
       .then((response) => ({ names: response.data.data, warranties: response.data.warranties ?? {} })),
 }
 
+// The product list. Saves are multipart (the photo); an edit is POSTed with `_method=PUT`, as PHP
+// reads uploaded files only from POST requests.
+function productForm(fields, photo, method) {
+  const form = new FormData()
+  if (method) form.append('_method', method)
+  for (const [key, value] of Object.entries(fields)) form.append(key, value ?? '')
+  if (photo) form.append('photo', photo, photo.name || 'product.jpg')
+  return form
+}
+
+export const productsApi = {
+  list: () => http.get('/products').then(unwrap),
+  create: (fields, photo) => http.post('/products', productForm(fields, photo)).then(unwrap),
+  update: (id, fields, photo) =>
+    photo ? http.post(`/products/${id}`, productForm(fields, photo, 'PUT')).then(unwrap) : http.put(`/products/${id}`, fields).then(unwrap),
+  hide: (id) => http.post(`/products/${id}/hide`).then(unwrap),
+  restore: (id) => http.post(`/products/${id}/restore`).then(unwrap),
+  // Names on past receipts not linked to a product, per spelling (P4 import).
+  pastSales: () => http.get('/products/past-sales').then(unwrap),
+  // → { data: every product, created, linked }
+  import: (payload) => http.post('/products/import', payload).then((response) => response.data),
+}
+
 export const agreementsApi = {
   // → { items, nextCursor }; with `page`, also { page, lastPage, total, perPage, from, to }.
   // status: all | draft | active | paid | closed; attention: a flag, any or delivery;
@@ -177,6 +200,8 @@ export const dayApi = {
 export const importApi = {
   // Entries exactly as the old app kept them in this browser → { imported, skipped, failed }
   receipts: (entries) => http.post('/import/receipts', { receipts: entries }).then(unwrap),
+  // This browser's products, multipart with their photos → { created, matched, skipped, failed, ids }
+  products: (form) => http.post('/import/products', form).then(unwrap),
 }
 
 export const usersApi = {

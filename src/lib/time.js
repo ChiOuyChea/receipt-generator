@@ -91,6 +91,16 @@ export function formatDayLabel(isoDate, locale = 'en', { long = true } = {}) {
   return date.toLocaleDateString('en-GB', long ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' } : { weekday: 'short', day: 'numeric', month: 'short' })
 }
 
+// A sale's day, short: "22 Dec" this year, "22 Dec 2025" before ("22 ធ្នូ", "22 ធ្នូ 2025").
+export function formatSaleDay(isoDate, locale = 'en', today = new Date()) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate ?? '')
+  if (!match) return ''
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+  const withYear = date.getFullYear() !== today.getFullYear()
+  if (isKhmer(locale)) return `${date.getDate()} ${KHMER_MONTHS[date.getMonth()]}${withYear ? ` ${date.getFullYear()}` : ''}`
+  return date.toLocaleDateString('en-GB', withYear ? { day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' })
+}
+
 // "16:05", in every language.
 export function formatClock(iso) {
   if (!iso) return ''

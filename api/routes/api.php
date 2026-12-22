@@ -11,6 +11,8 @@ use App\Http\Controllers\Api\V1\ImportController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\PaymentConfirmationController;
 use App\Http\Controllers\Api\V1\PaymentController;
+use App\Http\Controllers\Api\V1\ProductController;
+use App\Http\Controllers\Api\V1\ProductImportController;
 use App\Http\Controllers\Api\V1\PublicAgreementController;
 use App\Http\Controllers\Api\V1\ReceiptController;
 use App\Http\Controllers\Api\V1\ShopController;
@@ -30,6 +32,7 @@ Route::pattern('agreement', '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-
 // A customer is addressed by their phone digits.
 Route::pattern('customer', '[0-9]{3,30}');
 Route::pattern('payment', '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}');
+Route::pattern('product', '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}');
 
 Route::prefix('v1')->group(function () {
     Route::post('auth/login', [AuthController::class, 'login'])->middleware('throttle:login');
@@ -63,6 +66,20 @@ Route::prefix('v1')->group(function () {
         Route::post('receipts', [ReceiptController::class, 'store']);
         Route::get('receipts/{receipt}', [ReceiptController::class, 'show']);
         Route::post('import/receipts', [ImportController::class, 'receipts']);
+        Route::post('import/products', [ImportController::class, 'products']);
+
+        // The product list: owner and staff add and edit; only the owner hides and restores.
+        // An edit with a new photo is POSTed as multipart with `_method=PUT`.
+        Route::get('products', [ProductController::class, 'index']);
+        Route::post('products', [ProductController::class, 'store']);
+        Route::get('products/past-sales', [ProductImportController::class, 'pastSales']);
+        Route::post('products/import', [ProductImportController::class, 'import']);
+        Route::put('products/{product}', [ProductController::class, 'update']);
+        Route::get('products/{product}/photo', [ProductController::class, 'photo'])->name('products.photo');
+        Route::middleware('can:products.hide')->group(function () {
+            Route::post('products/{product}/hide', [ProductController::class, 'hide']);
+            Route::post('products/{product}/restore', [ProductController::class, 'restore']);
+        });
 
         Route::get('agreements/summary', [AgreementController::class, 'summary']);
         Route::get('agreements/models', [AgreementController::class, 'models']);
@@ -137,6 +154,7 @@ Route::prefix('v1')->group(function () {
             Route::get('export', [ExportController::class, 'json']);
             Route::get('export/agreements.csv', [ExportController::class, 'agreementsCsv']);
             Route::get('export/payments.csv', [ExportController::class, 'paymentsCsv']);
+            Route::get('export/products.csv', [ExportController::class, 'productsCsv']);
         });
 
         Route::middleware('can:users.manage')->group(function () {

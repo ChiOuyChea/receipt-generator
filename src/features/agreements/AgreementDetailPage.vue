@@ -49,6 +49,7 @@ import PaymentDialogs from '../payments/PaymentDialogs.vue'
 import PaymentsPanel from '../payments/PaymentsPanel.vue'
 import { useAgreementsStore } from '../../stores/agreementsStore'
 import { usePaymentsStore } from '../../stores/paymentsStore'
+import { useProductsStore } from '../../stores/productsStore'
 import { errorMessage } from '../../api/errors'
 import { showToast } from '../../composables/useToast'
 import { formatCents } from '../../lib/money'
@@ -68,6 +69,7 @@ const router = useRouter()
 const route = useRoute()
 const store = useAgreementsStore()
 const paymentsStore = usePaymentsStore()
+const productsStore = useProductsStore()
 const shop = useDocumentShop()
 const paymentDialogs = useTemplateRef('paymentDialogs')
 const lifecycleDialogs = useTemplateRef('lifecycleDialogs')
@@ -234,15 +236,28 @@ async function copyReminder() {
 }
 
 // "Create receipt": fill the receipt page from the agreement, then go there for the delivery fee.
-function startReceipt({ confirmReplace = true } = {}) {
+// The model becomes its product's line when the product list has it (a copy is kept offline).
+// A second click while the product list loads doesn't fill the receipt twice.
+let startingReceipt = false
+
+async function startReceipt({ confirmReplace = true } = {}) {
+  if (startingReceipt) return
   if (confirmReplace && receiptDraftHasContent()) {
     isReplaceReceiptOpen.value = true
     return
   }
   isReplaceReceiptOpen.value = false
-  prefillReceiptFromAgreement(agreement.value, t('lifecycle.receiptNote', { number: agreement.value.number }))
-  router.push({ name: 'receipts' })
-  showToast({ type: 'success', title: t('lifecycle.toast.receiptFilled', { number: agreement.value.number }), description: t('lifecycle.toast.receiptFilledHint') }, { duration: 7000 })
+  startingReceipt = true
+  try {
+    // A copy kept in this browser is ready at once; without one, wait for the list.
+    const loading = productsStore.load().catch(() => {})
+    if (productsStore.status !== 'ready') await loading
+    prefillReceiptFromAgreement(agreement.value, t('lifecycle.receiptNote', { number: agreement.value.number }), undefined, productsStore.items)
+    router.push({ name: 'receipts' })
+    showToast({ type: 'success', title: t('lifecycle.toast.receiptFilled', { number: agreement.value.number }), description: t('lifecycle.toast.receiptFilledHint') }, { duration: 7000 })
+  } finally {
+    startingReceipt = false
+  }
 }
 
 function onPanelAction(action) {

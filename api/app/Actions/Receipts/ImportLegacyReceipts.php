@@ -2,6 +2,7 @@
 
 namespace App\Actions\Receipts;
 
+use App\Models\Product;
 use App\Models\Receipt;
 use App\Models\User;
 use App\Support\Money;
@@ -80,11 +81,19 @@ final class ImportLegacyReceipts
             ?? $this->parseReceiptDate($entry['receiptDate'] ?? null)
             ?? $createdAt->copy()->timezone(config('app.timezone'))->startOfDay();
 
-        $items = collect(Arr::wrap($entry['products'] ?? []))
-            ->filter(fn ($product) => is_array($product))
-            ->values()
+        $lines = collect(Arr::wrap($entry['products'] ?? []))->filter(fn ($product) => is_array($product))->values();
+        // A line keeps the product it was tapped from once that product is on the server (the app
+        // moves the browser's products first, with their ids); otherwise a line named like a
+        // product counts as its sale (as CreateReceipt).
+        $givenIds = $lines->map(fn (array $product) => $product['productId'] ?? null)->filter(fn ($id) => is_string($id) && Str::isUuid($id))->unique()->values();
+        $known = $givenIds->isEmpty() ? [] : Product::query()->whereIn('id', $givenIds->all())->pluck('id')->flip()->all();
+        $byName = Product::idsByNameKey($lines->map(fn (array $product) => (string) ($product['name'] ?? '')));
+        $items = $lines
             ->map(fn (array $product, int $index) => [
                 'position' => $index,
+                'product_id' => is_string($product['productId'] ?? null) && isset($known[$product['productId']])
+                    ? $product['productId']
+                    : ($byName[Product::nameKey(Str::limit(trim((string) ($product['name'] ?? '')), 255, ''))] ?? null),
                 'name' => Str::limit(trim((string) ($product['name'] ?? '')), 255, ''),
                 'quantity' => $this->nonNegative(Money::decimal($product['quantity'] ?? 0, 3)),
                 'unit_price_cents' => max(0, Money::toCents($product['unitPrice'] ?? 0)),

@@ -1,6 +1,6 @@
 <script setup>
-import { computed, nextTick, useTemplateRef } from 'vue'
-import { CalendarCheck, CopyCheck, History, ShieldCheck } from 'lucide-vue-next'
+import { computed, nextTick, shallowRef, useTemplateRef } from 'vue'
+import { CalendarCheck, CopyCheck, History, Pencil, ShieldCheck } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import ChipGroup from '../ui/ChipGroup.vue'
 import Input from '../ui/Input.vue'
@@ -41,12 +41,21 @@ const props = defineProps({
   canApplyToAll: { type: Boolean, default: false },
   // The warranty was filled from the last sale of this product's name (W4).
   autoFilled: { type: Boolean, default: false },
+  // The tick box's words ('' for "Warranty"), e.g. "Default warranty" on a product's form.
+  label: { type: String, default: '' },
+  // Whether a length picked here becomes the one the next tick starts with. A product's form leaves
+  // receipts' starting length alone.
+  remember: { type: Boolean, default: true },
+  // Show a usable warranty as one line ("1 year · until Dec 22, 2027") with Change, which opens the
+  // length (a ticket line tapped from the product list: its warranty comes from the product).
+  collapsible: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['apply-all', 'focus-next'])
 
 const { t } = useI18n()
 const countInput = useTemplateRef('countInput')
+const changeButton = useTemplateRef('changeButton')
 
 const enabled = computed(() => Boolean(warranty.value))
 const valid = computed(() => isValidWarranty(warranty.value))
@@ -56,9 +65,28 @@ const unitCount = computed(() => warrantyCount(warranty.value) ?? 2)
 // A stale "check the warranty" message disappears as soon as the length is fixed.
 const showError = computed(() => enabled.value && Boolean(props.error) && !valid.value)
 
-const checkboxLabel = computed(() =>
-  props.productName.trim() ? t('warranty.labelFor', { name: props.productName.trim() }) : t('warranty.label'),
-)
+// Collapsible: the length shows only once asked for (Change, or ticking the box), or while it
+// needs fixing.
+const opened = shallowRef(false)
+const collapsed = computed(() => props.collapsible && enabled.value && valid.value && !opened.value)
+
+async function openLength() {
+  opened.value = true
+  await nextTick()
+  countInput.value?.focus()
+}
+
+async function closeLength() {
+  opened.value = false
+  await nextTick()
+  changeButton.value?.focus()
+}
+
+const visibleLabel = computed(() => props.label || t('warranty.label'))
+const checkboxLabel = computed(() => {
+  if (props.label) return props.label
+  return props.productName.trim() ? t('warranty.labelFor', { name: props.productName.trim() }) : t('warranty.label')
+})
 
 // The count as typed, when leaving the box just brought it into range ("90" months → "60"). The
 // number box comes before the unit, so "90" then Days must give 90 days, not 60: picking another
@@ -68,7 +96,7 @@ let typedBeforeClamp = null
 function change(next) {
   typedBeforeClamp = null
   warranty.value = next
-  if (isValidWarranty(next)) rememberWarranty(next)
+  if (props.remember && isValidWarranty(next)) rememberWarranty(next)
 }
 
 // Whether the warranty was on when a pointer pressed the tick box (or its label). Pressing it moves
@@ -95,6 +123,7 @@ async function onToggle(event) {
   }
   if (enabled.value) event.target.checked = true // auto-fill got there first: keep its length
   else change(loadLastWarranty())
+  opened.value = true
   await nextTick()
   countInput.value?.focus()
 }
@@ -183,10 +212,26 @@ const selectClass =
           @change="onToggle"
         />
         <ShieldCheck class="h-4 w-4" aria-hidden="true" />
-        {{ t('warranty.label') }}
+        {{ visibleLabel }}
       </label>
 
-      <template v-if="enabled">
+      <!-- Collapsed: the length and end date, which open the length when pressed. The weight sits
+           on the wrapper: style.css resets a button's font. -->
+      <span v-if="collapsed" class="font-medium">
+        <button
+          ref="changeButton"
+          type="button"
+          class="-mx-1 inline-flex min-h-8 items-center gap-1.5 rounded-md px-1 text-left text-[#854836] hover:bg-[#fff1d8] hover:text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB22C] dark:text-[#FFB22C] dark:hover:bg-[#2d2420] dark:hover:text-white"
+          data-warranty-change
+          @click="openLength"
+        >
+          <span data-warranty-summary>{{ warrantyLength(t, warranty) }}<template v-if="preview"> · {{ preview.text }}</template></span>
+          <span class="sr-only">{{ ` ${t('warranty.change')}` }}</span>
+          <Pencil class="h-3.5 w-3.5 shrink-0 text-[#a0856e]" aria-hidden="true" />
+        </button>
+      </span>
+
+      <template v-else-if="enabled">
         <div class="flex items-center gap-2">
           <Input
             :id="ids.count"
@@ -226,7 +271,7 @@ const selectClass =
       </template>
     </div>
 
-    <div v-if="enabled" class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 pl-6">
+    <div v-if="enabled && !collapsed" class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 pl-6">
       <ChipGroup v-model="chosenPreset" size="sm" :options="presetOptions" :label="t('warranty.presetsLabel')" />
       <button
         v-if="canApplyToAll && valid"
@@ -237,6 +282,16 @@ const selectClass =
         <CopyCheck class="h-3.5 w-3.5" aria-hidden="true" />
         {{ t('warranty.applyAll') }}
       </button>
+      <span v-if="collapsible && valid" class="text-xs font-semibold">
+        <button
+          type="button"
+          class="min-h-8 rounded-md px-2 text-[#854836] hover:bg-[#fff1d8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB22C] dark:text-[#FFB22C] dark:hover:bg-[#2d2420]"
+          data-warranty-done
+          @click="closeLength"
+        >
+          {{ t('warranty.done') }}
+        </button>
+      </span>
     </div>
 
     <p v-if="showError" :id="ids.error" class="mt-1.5 pl-6 text-xs text-rose-600">{{ error }}</p>

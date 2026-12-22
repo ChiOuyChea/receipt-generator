@@ -8,41 +8,65 @@ import { useLegacyImport } from './useLegacyImport'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useBusinessInfoStore } from '../../stores/businessInfoStore'
 import { useRemoteReceiptHistory } from '../../composables/useRemoteReceiptHistory'
+import { useProductsStore } from '../../stores/productsStore'
 
-// "We found 23 receipts and your shop info in this browser. Import them?" (plan §6).
+// "We found 23 receipts, 12 products and your shop info in this browser. Import them?" (plan §6, P5).
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const session = useSessionStore()
 const businessInfo = useBusinessInfoStore()
 const receiptHistory = useRemoteReceiptHistory()
+const products = useProductsStore()
 const legacy = useLegacyImport()
 
 const canImportShop = computed(() => session.can('shop.update'))
 const visible = computed(() => legacy.shouldOffer(canImportShop.value))
 const offersShop = computed(() => canImportShop.value && legacy.hasLocalShop.value)
 
+// "a, b and c" in the reader's language.
+function listOf(items) {
+  try {
+    return new Intl.ListFormat(locale.value, { type: 'conjunction' }).format(items)
+  } catch {
+    return items.join(', ')
+  }
+}
+
 const message = computed(() => {
-  const count = legacy.receiptCount.value
-  if (count && offersShop.value) return t('import.foundBoth', { count }, count)
-  if (count) return t('import.foundReceipts', { count }, count)
-  return t('import.foundShop')
+  const receipts = legacy.receiptCount.value
+  const productCount = legacy.productCount.value
+  const items = []
+  if (receipts) items.push(t('import.itemReceipts', { count: receipts }, receipts))
+  if (productCount) items.push(t('import.itemProducts', { count: productCount }, productCount))
+  if (offersShop.value) items.push(t('import.itemShop'))
+  return t('import.foundItems', { items: listOf(items) })
 })
 
 const doneMessage = computed(() => {
   const result = legacy.result.value
   if (!result) return ''
-  const parts = [t('import.doneCounts', { imported: result.imported, skipped: result.skipped })]
+  const moved = result.products
+  const parts = []
+  // With products in the move too, each count says what it counts.
+  if (!moved) parts.push(t('import.doneCounts', { imported: result.imported, skipped: result.skipped }))
+  else if (legacy.receiptCount.value) parts.push(t('import.doneReceipts', { imported: result.imported, skipped: result.skipped }))
   if (result.failed) parts.push(t('import.doneFailed', { count: result.failed }, result.failed))
+  if (moved) {
+    parts.push(t('import.doneProducts', { added: moved.created, existing: moved.matched + moved.skipped }))
+    if (moved.failed) parts.push(t('import.doneProductsFailed', { count: moved.failed }, moved.failed))
+  }
   if (result.shopImported) parts.push(t('import.doneShop'))
   return parts.join(' ')
 })
 
 async function startImport() {
   try {
-    await legacy.runImport({ canImportShop: canImportShop.value })
+    const result = await legacy.runImport({ canImportShop: canImportShop.value })
     receiptHistory.refresh().catch(() => {})
     receiptHistory.refreshProductNames()
     businessInfo.refresh().catch(() => {})
+    // New products, and sales counted from the receipts that came with them.
+    if (result.products || result.imported) products.load({ force: true }).catch(() => {})
   } catch {
     // Shown in the banner.
   }

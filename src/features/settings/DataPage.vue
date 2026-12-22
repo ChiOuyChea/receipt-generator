@@ -3,8 +3,9 @@ import { useI18n } from 'vue-i18n'
 import { Download, FileJson, FileSpreadsheet } from 'lucide-vue-next'
 import Card from '../../components/ui/Card.vue'
 
-// Export (plan §5.7, owner): everything as one JSON file to keep as a backup, or agreements and
-// payments as CSV for a spreadsheet. Plain links: the browser downloads them with the session.
+// Export (plan §5.7, owner): everything as one JSON file to keep as a backup, or agreements,
+// payments and products (plan P5) as CSV for a spreadsheet. Plain links: the browser downloads
+// them with the session.
 
 const { t } = useI18n()
 
@@ -12,6 +13,7 @@ const exports = [
   { href: '/api/v1/export', icon: FileJson, title: 'data.json.title', text: 'data.json.text' },
   { href: '/api/v1/export/agreements.csv', icon: FileSpreadsheet, title: 'data.agreements.title', text: 'data.agreements.text' },
   { href: '/api/v1/export/payments.csv', icon: FileSpreadsheet, title: 'data.payments.title', text: 'data.payments.text' },
+  { href: '/api/v1/export/products.csv', icon: FileSpreadsheet, title: 'data.products.title', text: 'data.products.text' },
 ]
 </script>
 

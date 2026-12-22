@@ -43,8 +43,8 @@ it('saves each product\'s warranty with its end date, counted from the receipt d
         ->assertJsonPath('data.warranty_terms', "Screen damage not covered.\nKeep this receipt.");
 
     expect($response->json('data.items'))->toBe([
-        ['name' => 'iPhone 13', 'quantity' => 1, 'unit_price_cents' => 45000, 'warranty_value' => 6, 'warranty_unit' => 'month', 'warranty_ends_on' => '2027-06-13'],
-        ['name' => 'Case', 'quantity' => 2, 'unit_price_cents' => 500, 'warranty_value' => null, 'warranty_unit' => null, 'warranty_ends_on' => null],
+        ['product_id' => null, 'name' => 'iPhone 13', 'quantity' => 1, 'unit_price_cents' => 45000, 'warranty_value' => 6, 'warranty_unit' => 'month', 'warranty_ends_on' => '2027-06-13'],
+        ['product_id' => null, 'name' => 'Case', 'quantity' => 2, 'unit_price_cents' => 500, 'warranty_value' => null, 'warranty_unit' => null, 'warranty_ends_on' => null],
     ]);
 
     $item = ReceiptItem::query()->where('name', 'iPhone 13')->sole();

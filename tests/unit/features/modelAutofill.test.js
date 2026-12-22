@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h, nextTick, reactive, shallowRef } from 'vue'
 import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { createTestI18n, flushPromises } from '../../helpers'
 
 // Phase 7b: picking a model used before fills in the model and its latest price.
+// Plan P5: the product list is suggested too.
 
 const agreementsApi = vi.hoisted(() => ({ models: vi.fn() }))
 vi.mock('../../../src/api/endpoints', () => ({ agreementsApi }))
@@ -29,6 +31,10 @@ afterEach(() => {
 beforeEach(() => {
   agreementsApi.models.mockReset()
   agreementsApi.models.mockResolvedValue(ROWS)
+  // The field reads the product list (browser-only here: none unless a test adds some).
+  localStorage.removeItem('receipt-pdf-creation-products')
+  localStorage.removeItem('receipt-pdf-history')
+  setActivePinia(createPinia())
 })
 
 function mountInput(props = {}) {
@@ -221,5 +227,87 @@ describe('agreement form', () => {
     await wrapper.find('[role="option"]').trigger('mousedown')
     expect(editor.form.model).toBe('Insta360 X3')
     expect(editor.form.totalPriceCents).toBe(9900)
+  })
+})
+
+describe('products in the model suggestions', () => {
+  // As browser-only mode keeps them; no photos, so they show their initials.
+  const product = (id, name, priceCents, extra = {}) => ({ id, name, priceCents, category: '', warranty: null, photoId: null, hidden: false, createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z', ...extra })
+  const PRODUCTS = [
+    product('p1', 'Insta360 X3', 19900, { category: 'Cameras' }),
+    product('p2', 'Insta360 Ace Pro', 32900),
+    product('p3', 'Insta360 Go 3', 27900, { hidden: true }),
+    product('p4', 'iPhone 15 128GB', 72900),
+  ]
+  const sale = (productId, name, quantity) => ({ id: crypto.randomUUID(), receiptNumber: 'R', issuedOn: '2026-12-20', createdAt: '2026-12-20T03:00:00.000Z', products: [{ id: 'l', name, quantity: String(quantity), unitPrice: '1', productId }] })
+
+  beforeEach(() => {
+    localStorage.setItem('receipt-pdf-creation-products', JSON.stringify(PRODUCTS))
+    // The Ace Pro sells best, so it comes first among the products that match.
+    localStorage.setItem('receipt-pdf-history', JSON.stringify([sale('p2', 'Insta360 Ace Pro', 3), sale('p1', 'Insta360 X3', 1)]))
+  })
+
+  async function typeIn(text) {
+    const input = wrapper.find('input')
+    await input.trigger('focus')
+    await flushPromises()
+    await input.setValue(text)
+    await wait(250)
+    await flushPromises()
+  }
+
+  it('lists matching products first, then the other models used before, each name once', async () => {
+    agreementsApi.models.mockResolvedValue(ROWS)
+    mountInput()
+    await typeIn('insta')
+
+    const names = options().map((option) => option.find('.truncate').text())
+    // X3 was used in an agreement too: one row, the product's photo and the agreement's details.
+    // The hidden Go 3 isn't suggested; X4 has no product.
+    expect(names).toEqual(['Insta360 Ace Pro', 'Insta360 X3', 'Insta360 X4'])
+    expect(options()[0].text()).toContain('In your products')
+    expect(options()[0].text()).toContain('$329.00')
+    expect(options()[1].text()).toContain('AGR-0022 · 09-12-2026 · used 14 times')
+    expect(options()[1].text()).toContain('$210.00')
+    expect(options()[1].find('[aria-hidden="true"]').text()).toBe('IX')
+    expect(wrapper.find('[role="listbox"]').attributes('aria-label')).toBe('Your products and models used before')
+  })
+
+  it('fills a product\'s name and list price when no agreement used it, with Undo', async () => {
+    mountInput({ price: 30000 })
+    await typeIn('ace')
+    await options()[0].trigger('mousedown')
+
+    expect(wrapper.props('modelValue')).toBe('Insta360 Ace Pro')
+    expect(wrapper.props('price')).toBe(32900)
+    expect(note().text()).toContain('List price $329.00 from your products')
+    await note().find('button').trigger('click')
+    expect(wrapper.props('price')).toBe(30000)
+  })
+
+  it('uses the product\'s spelling for a model typed another way before, and the agreement\'s price', async () => {
+    agreementsApi.models.mockResolvedValue([{ ...ROWS[0], model: 'insta360  x3' }])
+    mountInput()
+    await typeIn('x3')
+    await options()[0].trigger('mousedown')
+
+    expect(wrapper.props('modelValue')).toBe('Insta360 X3')
+    expect(wrapper.props('price')).toBe(21000)
+    expect(note().text()).toBe('Price $210.00 from AGR-0022 (09-12-2026)')
+  })
+
+  it('shows the best sellers on the empty field when no agreement has a model yet, and products while offline', async () => {
+    agreementsApi.models.mockResolvedValue([])
+    mountInput()
+    await wrapper.find('input').trigger('focus')
+    await flushPromises()
+    expect(options().map((option) => option.find('.truncate').text())).toEqual(['Insta360 Ace Pro', 'Insta360 X3', 'iPhone 15 128GB'])
+    expect(wrapper.text()).toContain('Your products')
+    wrapper.unmount()
+
+    agreementsApi.models.mockRejectedValue(new Error('Network Error'))
+    mountInput()
+    await typeIn('iphone')
+    expect(options().map((option) => option.find('.truncate').text())).toEqual(['iPhone 15 128GB'])
   })
 })

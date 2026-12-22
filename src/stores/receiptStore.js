@@ -2,11 +2,15 @@ import { defineStore } from 'pinia'
 import { toNumber, formatDate, formatDateElderly } from '../lib/utils'
 import { localIsoDate } from '../lib/receiptNumber'
 import { WARRANTY_UNITS, hasWarranty, isValidWarranty, normalizeWarranty } from '../lib/warranty'
+import { centsToDecimal } from '../lib/money'
 
 const STORAGE_KEY = 'receipt-pdf-creation-draft'
 
-// warranty: null, or { value: '6', unit: 'month' } (src/lib/warranty.js). Products saved before
-// warranties existed have no warranty key, which reads as none.
+// One line of the receipt (the ticket). warranty: null, or { value: '6', unit: 'month' }
+// (src/lib/warranty.js); lines saved before warranties existed have no warranty key, which reads as
+// none. A line tapped from the product list also has productId: it keeps its own copy of the name
+// and price, so changing the product later never changes this receipt. A line without one is a
+// custom item, typed by hand.
 export function createProduct(overrides = {}) {
   return {
     id: crypto.randomUUID(),
@@ -28,6 +32,16 @@ function receiptDates(now = new Date()) {
   }
 }
 
+// A line with nothing in it yet. The screen used to start with one; a draft saved then still has it.
+export function isBlankLine(line) {
+  return !line.productId && !String(line.name ?? '').trim() && !String(line.unitPrice ?? '').trim() && !line.warranty
+}
+
+// A quantity as typed ("2", "1.5") changed by `step`, never below 1.
+function stepQuantity(quantity, step) {
+  return String(Math.max(1, Math.round((toNumber(quantity) + step) * 1000) / 1000))
+}
+
 function createReceiptNumber() {
   const datePart = new Date().toISOString().slice(0, 10).replaceAll('-', '')
   return `ChiOuy-${datePart}`
@@ -46,7 +60,8 @@ export const useReceiptStore = defineStore('receipt', {
   state: () => {
     const draft = loadDraft()
     return {
-      products: draft?.products?.length ? draft.products : [createProduct()],
+      // The ticket starts empty: products are tapped onto it.
+      products: (draft?.products ?? []).filter((line) => line && !isBlankLine(line)),
       customerInfo: {
         customerName: draft?.customerInfo?.customerName ?? '',
         phoneNumber: draft?.customerInfo?.phoneNumber ?? '',
@@ -108,8 +123,51 @@ export const useReceiptStore = defineStore('receipt', {
   },
 
   actions: {
+    // A custom item: a line to type a name and price into. Returns it.
     addProduct() {
-      this.products.push(createProduct())
+      const line = createProduct()
+      this.products.push(line)
+      return line
+    },
+
+    // A product tapped in the list: one more of it when it's on the ticket already, otherwise a new
+    // line at its list price with its default warranty. Returns the line.
+    addFromProduct(product) {
+      const existing = this.products.find((line) => line.productId === product.id)
+      if (existing) {
+        const line = { ...existing, quantity: stepQuantity(existing.quantity, 1) }
+        this.updateProduct(line)
+        return line
+      }
+      const line = createProduct({
+        name: product.name,
+        unitPrice: centsToDecimal(product.priceCents),
+        warranty: product.warranty ? { ...product.warranty } : null,
+        productId: product.id,
+      })
+      this.products.push(line)
+      return line
+    },
+
+    // The − and + beside a line's quantity.
+    stepLine(id, step) {
+      const line = this.products.find((item) => item.id === id)
+      if (line) this.updateProduct({ ...line, quantity: stepQuantity(line.quantity, step) })
+    },
+
+    // A custom item becomes that product's line (it was saved to the list, or it's the same name):
+    // the product's spelling, and its price and warranty where the line has none yet.
+    linkLine(id, product) {
+      const line = this.products.find((item) => item.id === id)
+      if (!line) return
+      this.updateProduct({
+        ...line,
+        productId: product.id,
+        name: product.name,
+        unitPrice: String(line.unitPrice ?? '').trim() ? line.unitPrice : centsToDecimal(product.priceCents),
+        warranty: line.warranty ?? (product.warranty ? { ...product.warranty } : null),
+      })
+      if (this.productErrors[id]) delete this.productErrors[id].name
     },
 
     updateProduct(updatedProduct) {
@@ -135,7 +193,6 @@ export const useReceiptStore = defineStore('receipt', {
     },
 
     removeProduct(productId) {
-      if (this.products.length === 1) return
       this.products = this.products.filter((p) => p.id !== productId)
       delete this.productErrors[productId]
     },
@@ -151,7 +208,7 @@ export const useReceiptStore = defineStore('receipt', {
     },
 
     resetDraft() {
-      this.products = [createProduct()]
+      this.products = []
       this.productErrors = {}
       this.warrantyAutoFillIds = []
       this.customerInfo = {

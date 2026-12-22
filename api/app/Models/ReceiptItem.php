@@ -11,6 +11,7 @@ class ReceiptItem extends Model
 
     protected $fillable = [
         'position',
+        'product_id',
         'name',
         'quantity',
         'unit_price_cents',
@@ -28,6 +29,12 @@ class ReceiptItem extends Model
             'warranty_value' => 'integer',
             'warranty_ends_on' => 'date',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        // As a product name is compared, so past lines of a name can be linked to its product.
+        static::saving(fn (ReceiptItem $item) => $item->name_key = Product::nameKey($item->name));
     }
 
     /** @return BelongsTo<Receipt, $this> */

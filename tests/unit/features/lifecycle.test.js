@@ -76,6 +76,34 @@ describe('receipt at hand-over', () => {
     clearAgreementLink()
     expect(agreementIdForReceipt('Paid in installments · AGR-0007')).toBeNull()
   })
+
+  // Plan P5: the model is sold as its product, so it counts toward that product's sales.
+  it("makes the line the model's product: its spelling and warranty, at the agreement's price", () => {
+    const store = useReceiptStore()
+    const year = { value: '1', unit: 'year' }
+    const products = [
+      { id: 'p-old', name: 'iPhone 17 Pro Max', priceCents: 99000, warranty: year, hidden: true },
+      { id: 'p1', name: 'iPhone 17  PRO MAX', priceCents: 120000, warranty: year, hidden: false },
+      { id: 'p2', name: 'Case', priceCents: 1000, warranty: null, hidden: false },
+    ]
+
+    prefillReceiptFromAgreement(base, 'Paid in installments · AGR-0007', store, products)
+
+    expect(store.products).toEqual([expect.objectContaining({ productId: 'p1', name: 'iPhone 17  PRO MAX', unitPrice: '1000.00', warranty: year })])
+    // The product's warranty wins: nothing waits for the last sale's.
+    expect(store.warrantyAutoFillIds).toEqual([])
+  })
+
+  it('keeps the warranty of the last sale for a product without one, and a typed line when none matches', () => {
+    const store = useReceiptStore()
+    prefillReceiptFromAgreement(base, 'Note', store, [{ id: 'p1', name: 'iphone 17 pro max', priceCents: 1, warranty: null, hidden: false }])
+    expect(store.products[0]).toMatchObject({ productId: 'p1', name: 'iphone 17 pro max', warranty: null })
+    expect(store.warrantyAutoFillIds).toEqual([store.products[0].id])
+
+    prefillReceiptFromAgreement(base, 'Note', store, [{ id: 'p9', name: 'iPhone 16', priceCents: 1, warranty: null, hidden: false }])
+    expect(store.products[0]).not.toHaveProperty('productId')
+    expect(store.products[0].name).toBe('iPhone 17 Pro Max')
+  })
 })
 
 describe('lifecycle panel', () => {

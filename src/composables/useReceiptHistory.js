@@ -3,6 +3,7 @@ import { API_ENABLED } from '../config'
 import { receiptHistoryLocal, RECEIPT_HISTORY_LIMIT } from '../api/adapters/receiptHistoryLocal'
 import { useRemoteReceiptHistory } from './useRemoteReceiptHistory'
 import { latestWarrantiesByName } from '../lib/warranty'
+import { productMatchKey } from '../lib/products'
 
 // Receipt history. Browser-only mode keeps the last 50 receipts in this browser, as always.
 // API mode uses the server (useRemoteReceiptHistory) behind the same interface.
@@ -13,6 +14,47 @@ const history = ref(API_ENABLED ? [] : repository.load())
 
 // The warranty on the latest sale of each product name (history is newest first), for auto-fill.
 const lastWarranties = computed(() => latestWarrantiesByName(history.value.map((entry) => entry.products)))
+
+// Tests: read this browser's receipts again (the list is read once, when the app loads).
+export function reloadLocalReceiptHistoryForTests() {
+  history.value = API_ENABLED ? [] : repository.load()
+}
+
+// Browser-only mode: the receipts kept in this browser, newest first (reactive), for product sales.
+export function localReceiptEntries() {
+  return API_ENABLED ? [] : history.value
+}
+
+// Browser-only mode: links the lines not linked to a product yet whose names are in `links`
+// (Map(product name key → product id)), so they count as that product's sales (lib/productSales.js).
+// Returns how many lines were linked.
+export function linkLocalSales(links) {
+  if (API_ENABLED || !links?.size) return 0
+  let linked = 0
+  const entries = history.value.map((entry) => {
+    let changed = false
+    const products = (entry.products ?? []).map((line) => {
+      if (!line || line.productId) return line
+      const id = links.get(productMatchKey(line.name))
+      if (!id) return line
+      changed = true
+      linked += 1
+      return { ...line, productId: id }
+    })
+    return changed ? { ...entry, products } : entry
+  })
+  if (linked) {
+    history.value = entries
+    // Linking is extra: when the browser's storage is full, the product was still saved, and the
+    // links on screen are saved with the next receipt.
+    try {
+      repository.save(entries)
+    } catch {
+      // Nothing to undo.
+    }
+  }
+  return linked
+}
 
 function useLocalReceiptHistory() {
   function addEntry(data) {

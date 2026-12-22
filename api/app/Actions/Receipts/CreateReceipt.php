@@ -4,6 +4,7 @@ namespace App\Actions\Receipts;
 
 use App\Actions\Agreements\AgreementActivity;
 use App\Models\Agreement;
+use App\Models\Product;
 use App\Models\Receipt;
 use App\Models\User;
 use App\Support\Money;
@@ -24,6 +25,10 @@ use Illuminate\Support\Facades\DB;
  * - A product's warranty end date is worked out here from the receipt date (App\Support\Warranty).
  *   The warranty conditions are kept only when a product has a warranty, as only then are they
  *   printed.
+ * - A line tapped from the product list carries `product_id`. One that isn't in the list is saved
+ *   without it, so the receipt still saves. A typed line named like a product (capitals and spaces
+ *   aside) is linked to it, so it counts as that product's sale. The line keeps its own name and
+ *   price either way.
  */
 final class CreateReceipt
 {
@@ -52,6 +57,22 @@ final class CreateReceipt
         return Receipt::withTrashed()->with(['items', 'creator'])->find($id);
     }
 
+    /**
+     * The products the lines point at that exist, keyed by lower-case id.
+     *
+     * @param  list<array<string, mixed>>  $items
+     * @return array<string, true>
+     */
+    private function knownProducts(array $items): array
+    {
+        $ids = collect($items)->pluck('product_id')->filter()->map(fn ($id) => strtolower((string) $id))->unique()->values();
+        if ($ids->isEmpty()) {
+            return [];
+        }
+
+        return Product::query()->whereIn('id', $ids)->pluck('id')->mapWithKeys(fn ($id) => [strtolower($id) => true])->all();
+    }
+
     /** The agreement shows its hand-over receipt (the first one made for it). */
     private function linkAgreement(User $user, Receipt $receipt): void
     {
@@ -73,8 +94,13 @@ final class CreateReceipt
         $offline = filled($data['client_number'] ?? null);
         $issuedOn = $offline && isset($data['issued_on']) ? $data['issued_on'] : today()->toDateString();
 
+        $products = $this->knownProducts($data['items']);
+        $byName = Product::idsByNameKey(collect($data['items'])->pluck('name'));
         $items = collect($data['items'])->values()->map(fn (array $item, int $index) => [
             'position' => $index,
+            'product_id' => isset($item['product_id']) && isset($products[strtolower($item['product_id'])])
+                ? strtolower($item['product_id'])
+                : ($byName[Product::nameKey($item['name'])] ?? null),
             'name' => trim($item['name']),
             'quantity' => Money::decimal($item['quantity'], 3),
             'unit_price_cents' => Money::toCents($item['unit_price']),

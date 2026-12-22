@@ -1,15 +1,14 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
-import { CloudUpload, Copy, Eye, FileDown, History, Loader2, Moon, PackageCheck, ReceiptText, Settings, Sun, Truck, X } from 'lucide-vue-next'
+import { ChevronUp, Settings, X } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import Button from '../ui/Button.vue'
-import Card from '../ui/Card.vue'
-import Input from '../ui/Input.vue'
-import Separator from '../ui/Separator.vue'
 import Toast from '../ui/Toast.vue'
 import KbdBadge from '../ui/KbdBadge.vue'
-import AppLanguageSwitcher from './AppLanguageSwitcher.vue'
-import ProductTable from './ProductTable.vue'
+import PageHeader from '../../layouts/PageHeader.vue'
+import ProductPicker from './ProductPicker.vue'
+import ReceiptTicket from './ReceiptTicket.vue'
+import ProductFormDialog from '../../features/products/ProductFormDialog.vue'
 import CustomerInfoDialog from './CustomerInfoDialog.vue'
 import BusinessInfoDialog from './BusinessInfoDialog.vue'
 import ReceiptPreview from './ReceiptPreview.vue'
@@ -17,9 +16,14 @@ import ReceiptPreviewElderly from './ReceiptPreviewElderly.vue'
 import ReceiptHistoryPanel from './ReceiptHistoryPanel.vue'
 import { usePdfGenerator } from '../../composables/usePdfGenerator'
 import { useReceiptHistory } from '../../composables/useReceiptHistory'
-import { createProduct, useReceiptStore } from '../../stores/receiptStore'
-import { useSettingsStore, PAPER_PRESETS } from '../../stores/settingsStore'
+import { useReceiptStore } from '../../stores/receiptStore'
+import { useSettingsStore } from '../../stores/settingsStore'
 import { useBusinessInfoStore } from '../../stores/businessInfoStore'
+import { useProductsStore } from '../../stores/productsStore'
+import { useFocusTrap } from '../../composables/useFocusTrap'
+import { useScrollLock } from '../../composables/useScrollLock'
+import { parseMoneyToCents } from '../../lib/money'
+import { linkLinesToProducts } from '../../lib/productSales'
 import { formatCurrency } from '../../lib/utils'
 import { printedWarrantyTerms, warrantyLength } from '../../lib/warranty'
 import { API_ENABLED } from '../../config'
@@ -28,13 +32,13 @@ import { useSessionStore } from '../../stores/sessionStore'
 import { useNextReceiptNumber } from '../../features/receipts/useNextReceiptNumber'
 import { useServerReceiptFlow } from '../../features/receipts/useServerReceiptFlow'
 import { useWarrantyAutoFill } from '../../features/receipts/useWarrantyAutoFill'
-import appLogo from '@/assets/receipt-generator.png'
 
 const { t } = useI18n()
 
 const receipt = useReceiptStore()
 const settings = useSettingsStore()
 const businessInfo = useBusinessInfoStore()
+const productList = useProductsStore()
 
 const isDialogOpen = shallowRef(false)
 const isPreviewOpen = shallowRef(false)
@@ -103,28 +107,15 @@ if (API_ENABLED) {
   })
 }
 
-const paperSizeOptions = ['a4', 'a5', 'a6', 'custom']
+// ── The product list (picker) ───────────────────────────────────────────────
+// With the API on, other devices change the list too: read it again on each visit (the list on
+// screen stays meanwhile, and a copy kept on this device paints at once).
+function loadProducts() {
+  productList.load({ force: API_ENABLED }).catch(() => {})
+}
+onMounted(loadProducts)
 
-const summaryCards = computed(() => [
-  {
-    label: t('summary.products'),
-    value: receipt.products.length,
-    detail: t('summary.units', { count: receipt.totalQuantity }),
-    icon: PackageCheck,
-  },
-  {
-    label: t('summary.subtotal'),
-    value: formatCurrency(receipt.subtotal),
-    detail: t('summary.beforeDelivery'),
-    icon: ReceiptText,
-  },
-  {
-    label: t('summary.finalTotal'),
-    value: formatCurrency(receipt.finalTotal),
-    detail: receipt.fixedTotal === null ? t('summary.calculatedTotal') : t('summary.fixedOverride'),
-    icon: Truck,
-  },
-])
+const picker = useTemplateRef('picker')
 
 function showToast(nextToast, { duration = 3000 } = {}) {
   // API mode has one app-wide toast (below the top bar), so the two never overlap.
@@ -139,28 +130,167 @@ function showToast(nextToast, { duration = 3000 } = {}) {
   }, duration)
 }
 
+// ── The ticket ──────────────────────────────────────────────────────────────
+
+// On a phone the ticket is a sheet over the picker, opened from the bar at the bottom.
+const DESKTOP_QUERY = '(min-width: 1024px)'
+const desktopMedia = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(DESKTOP_QUERY) : null
+const isDesktop = () => desktopMedia?.matches ?? true
+const sheetOpen = shallowRef(false)
+const ticketPanel = useTemplateRef('ticketPanel')
+// Where the cursor goes when the sheet opens: its title, or the line it was opened for.
+let sheetFocusId = null
+const { onKeydown: trapSheetTab } = useFocusTrap(ticketPanel, sheetOpen, {
+  initialFocus: () => {
+    const target = sheetFocusId ? document.getElementById(sheetFocusId) : null
+    sheetFocusId = null
+    return target ?? ticketPanel.value?.querySelector('#ticket-title') ?? null
+  },
+})
+useScrollLock(sheetOpen)
+
+function closeSheet() {
+  sheetOpen.value = false
+}
+
+function onDesktopChange(event) {
+  if (event.matches) closeSheet()
+}
+onMounted(() => desktopMedia?.addEventListener?.('change', onDesktopChange))
+onBeforeUnmount(() => desktopMedia?.removeEventListener?.('change', onDesktopChange))
+
+const hasContent = computed(() => {
+  const info = receipt.customerInfo
+  return (
+    receipt.products.length > 0 ||
+    Boolean(info.customerName.trim() || info.phoneNumber.trim() || info.deliveryAddress.trim() || info.notes.trim())
+  )
+})
+
+const barSummary = computed(() =>
+  receipt.products.length ? t('ticket.items', receipt.totalQuantity) : t('ticket.emptyShort'),
+)
+
+// Brings a line into view in the ticket (opening the sheet on a phone), and puts the cursor in it.
+async function revealLine(id, { focus = false } = {}) {
+  const nameId = `name-${id}`
+  if (focus && !isDesktop() && !sheetOpen.value) {
+    sheetFocusId = nameId
+    sheetOpen.value = true
+  }
+  await nextTick()
+  document.querySelector(`[data-ticket-line="${id}"]`)?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  if (focus) document.getElementById(nameId)?.focus()
+}
+
+// A product tapped in the picker.
+function addFromProduct(product) {
+  const line = receipt.addFromProduct(product)
+  delete receipt.productErrors[line.id]
+  if (isDesktop()) revealLine(line.id)
+}
+
+// A custom item: a typed line, with the cursor in its name.
 function addProduct() {
-  receipt.addProduct()
-  showToast({ title: t('toast.productAddedTitle'), description: t('toast.productAddedDescription'), type: 'success' })
+  const line = receipt.addProduct()
+  revealLine(line.id, { focus: true })
 }
 
-function updateProduct(updatedProduct) {
-  receipt.updateProduct(updatedProduct)
-}
-
+// Removing a line can be undone, back where it was.
 function removeProduct(productId) {
-  if (receipt.products.length === 1) return
+  const index = receipt.products.findIndex((line) => line.id === productId)
+  if (index === -1) return
+  const line = receipt.products[index]
   receipt.removeProduct(productId)
-  showToast({ title: t('toast.productRemovedTitle'), description: t('toast.productRemovedDescription'), type: 'success' })
+  showToast(
+    {
+      title: t('ticket.removedTitle'),
+      description: t('ticket.removedDescription', { name: line.name.trim() || t('products.fallbackName') }),
+      type: 'success',
+      action: {
+        label: t('ui.undo'),
+        onClick: () => {
+          if (receipt.products.some((item) => item.id === line.id)) return
+          const products = [...receipt.products]
+          products.splice(Math.min(index, products.length), 0, line)
+          receipt.products = products
+        },
+      },
+    },
+    { duration: 6000 },
+  )
 }
 
+// Start over: an empty ticket and no customer details, with Undo.
 function resetProducts() {
+  const previous = JSON.parse(JSON.stringify({ products: receipt.products, customerInfo: receipt.customerInfo }))
   receipt.resetDraft()
+  showToast(
+    {
+      title: t('ticket.clearedTitle'),
+      description: t('ticket.clearedDescription'),
+      type: 'success',
+      action: {
+        label: t('ui.undo'),
+        onClick: () => {
+          receipt.products = previous.products
+          receipt.customerInfo = previous.customerInfo
+        },
+      },
+    },
+    { duration: 6000 },
+  )
 }
 
-function reorderProducts(payload) {
-  receipt.reorderProducts(payload)
+// Nothing on the ticket yet: say so, and point at the products.
+function ticketIsEmpty() {
+  if (receipt.products.length) return false
+  showToast({ title: t('toast.addProductFirstTitle'), description: t('ticket.emptyDescription'), type: 'error' })
+  closeSheet()
+  picker.value?.focusSearch()
+  return true
 }
+
+// ── Saving a custom item to the product list ────────────────────────────────
+const productFormOpen = shallowRef(false)
+const productFormInitial = shallowRef(null)
+const productFormEditing = shallowRef(null)
+// The custom line being saved (its id), to link once the product exists.
+const savingLineId = shallowRef(null)
+
+function saveLineToProducts(line) {
+  savingLineId.value = line.id
+  productFormEditing.value = null
+  productFormInitial.value = { name: line.name, priceCents: parseMoneyToCents(line.unitPrice) }
+  productFormOpen.value = true
+}
+
+function openNewProduct() {
+  savingLineId.value = null
+  productFormEditing.value = null
+  productFormInitial.value = null
+  productFormOpen.value = true
+}
+
+// "Edit it instead" in the form: the product with that name opens in its place.
+function openExistingProduct(product) {
+  productFormEditing.value = product
+}
+
+function onProductSaved(product, { created }) {
+  if (savingLineId.value) receipt.linkLine(savingLineId.value, product)
+  const linked = Boolean(savingLineId.value)
+  savingLineId.value = null
+  showToast({
+    title: created ? t('productToast.addedTitle') : t('productToast.savedTitle'),
+    description: linked ? t('ticket.linkedDescription', { name: product.name }) : t('productToast.addedDescription', { name: product.name }),
+    type: 'success',
+  })
+}
+
+watch(productFormOpen, (open) => {
+  if (!open) savingLineId.value = null
+})
 
 // "Apply to all products" from one product's warranty, with Undo.
 function applyWarrantyToAll(warranty) {
@@ -194,6 +324,7 @@ function getPaperConfig() {
 }
 
 async function copyReceiptImage() {
+  if (ticketIsEmpty()) return
   warrantyAutoFill.flush()
   receipt.refreshReceiptDate()
   const productsValid = receipt.validateProducts(t)
@@ -244,6 +375,12 @@ function handleGlobalKeydown(e) {
     addProduct()
     return
   }
+  if (e.key === 'Tab' && sheetOpen.value) {
+    // A dialog opened over the sheet (Save to products, the preview, warranty terms) keeps Tab.
+    const overSheet = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].some((el) => el !== ticketPanel.value)
+    if (!overSheet) trapSheetTab(e)
+    return
+  }
   if (e.key === 'Escape') {
     if (isPreviewOpen.value) {
       isPreviewOpen.value = false
@@ -251,6 +388,8 @@ function handleGlobalKeydown(e) {
       isDialogOpen.value = false
     } else if (isBusinessInfoOpen.value) {
       isBusinessInfoOpen.value = false
+    } else if (sheetOpen.value) {
+      closeSheet()
     }
   }
 }
@@ -259,6 +398,7 @@ onMounted(() => window.addEventListener('keydown', handleGlobalKeydown))
 onBeforeUnmount(() => window.removeEventListener('keydown', handleGlobalKeydown))
 
 function continueToCustomerInfo() {
+  if (ticketIsEmpty()) return
   warrantyAutoFill.flush()
   if (!receipt.validateProducts(t)) {
     showToast({
@@ -269,10 +409,12 @@ function continueToCustomerInfo() {
     return
   }
 
+  closeSheet()
   isDialogOpen.value = true
 }
 
 function openReceiptPreview() {
+  if (ticketIsEmpty()) return
   warrantyAutoFill.flush()
   receipt.refreshReceiptDate()
   isPreviewOpen.value = true
@@ -309,14 +451,15 @@ async function createPdf() {
       receiptDate: receipt.receiptDate,
       issuedOn: receipt.issuedOn,
       warrantyTerms: printedWarrantyTerms(receipt.products, businessInfo.warrantyTerms),
-      products: receipt.products,
+      // A typed line named like a product counts as its sale (the server does this in API mode).
+      products: linkLinesToProducts(receipt.products, productList.items),
       customerInfo: receipt.customerInfo,
       totals: receipt.totals,
       templateType: settings.selectedTemplate,
     })
     isDialogOpen.value = false
     receipt.refreshReceiptNumber()
-    receipt.products = [createProduct()]
+    receipt.products = []
     showToast({
       title: t('toast.exportedTitle'),
       description: t('toast.exportedDescription'),
@@ -338,7 +481,9 @@ async function createPdfOnServer() {
   if (!result) return
 
   isDialogOpen.value = false
-  receipt.products = [createProduct()]
+  receipt.products = []
+  // The products' sales (best sellers, Recent) now count this receipt.
+  if (!result.queued) loadProducts()
   await numbering.advance({ number: result.entry.receiptNumber, queued: result.queued })
 
   if (result.pdfFailed) {
@@ -406,243 +551,92 @@ async function syncPendingReceipts() {
   }
 }
 
-function handleCustomWidth(event) {
-  const val = Number(event.target.value)
-  if (val > 0) settings.setCustomSize(val, settings.paperSize.heightMm)
-}
-
-function handleCustomHeight(event) {
-  const val = Number(event.target.value)
-  if (val > 0) settings.setCustomSize(settings.paperSize.widthMm, val)
+function openHistory() {
+  closeSheet()
+  isHistoryOpen.value = true
 }
 </script>
 
 <template>
-  <main class="min-h-svh bg-[#f7f7f7] px-4 py-6 text-black dark:bg-[#1c1a17] dark:text-[#f7f7f7] sm:px-6 lg:px-8">
+  <main class="min-h-svh bg-[#f7f7f7] px-4 pb-28 pt-6 text-black dark:bg-[#1c1a17] dark:text-[#f7f7f7] sm:px-6 lg:px-8 lg:pb-6">
+    <!-- pb-28: room at the foot for the phone's ticket bar. -->
     <div class="mx-auto flex max-w-7xl flex-col gap-6">
-      <header class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div class="flex items-start gap-4">
-          <img :src="appLogo" alt="Receipt PDF Creator" class="h-12 w-12 rounded-lg sm:h-14 sm:w-14" />
-          <div>
-            <h1 class="text-3xl font-semibold text-[#854836] sm:text-4xl text-shadow">{{ t('app.title') }}</h1>
-            <p class="mt-3 max-w-2xl text-sm text-[#6b5a50] dark:text-[#b09080] sm:text-base">
-              {{ t('app.description') }}
-            </p>
-          </div>
-        </div>
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+      <PageHeader :title="t('app.title')" :description="t('app.description')">
+        <template #actions>
           <Button variant="outline" size="icon" :aria-label="t('businessInfo.title')" @click="openBusinessInfo()">
             <Settings class="h-4 w-4" aria-hidden="true" />
           </Button>
-          <Button variant="outline" size="icon" :aria-label="settings.isDark ? 'Switch to light mode' : 'Switch to dark mode'" @click="settings.toggleDark()">
-            <Sun v-if="settings.isDark" class="h-4 w-4" aria-hidden="true" />
-            <Moon v-else class="h-4 w-4" aria-hidden="true" />
-          </Button>
-          <AppLanguageSwitcher />
-        </div>
-      </header>
+        </template>
+      </PageHeader>
 
-      <section class="grid gap-4 lg:grid-cols-3">
-        <Card v-for="card in summaryCards" :key="card.label" class="p-5">
-          <div class="flex items-center justify-between gap-4">
-            <div>
-              <p class="text-sm font-medium text-[#6b5a50] dark:text-[#b09080]">{{ card.label }}</p>
-              <p class="mt-2 text-2xl font-semibold text-black dark:text-[#f7f7f7]">{{ card.value }}</p>
-              <p class="mt-1 text-sm text-[#6b5a50] dark:text-[#b09080]">{{ card.detail }}</p>
-            </div>
-            <div class="flex h-11 w-11 items-center justify-center rounded-md bg-[#fff8ed] text-[#854836] dark:bg-[#2a1f15]">
-              <component :is="card.icon" class="h-5 w-5" aria-hidden="true" />
-            </div>
+      <!-- grid-cols-1: a phone's column may shrink below the category chips' width (they scroll). -->
+      <div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_26rem]">
+        <ProductPicker
+          ref="picker"
+          @add="addFromProduct"
+          @add-custom="addProduct"
+          @add-product="openNewProduct"
+          @retry="loadProducts"
+        />
+
+        <!-- The ticket: the right-hand column on a wide screen, a sheet from the bottom on a phone. -->
+        <div v-if="sheetOpen" class="fixed inset-0 z-40 bg-black/50 lg:hidden" aria-hidden="true" @click="closeSheet" />
+        <aside
+          ref="ticketPanel"
+          class="flex-col overflow-hidden border-[#eadfce] bg-white dark:border-[#3d2e28] dark:bg-[#252320] lg:sticky lg:top-6 lg:z-auto lg:flex lg:max-h-[calc(100svh-3rem)] lg:rounded-xl lg:border lg:shadow-sm"
+          :class="sheetOpen ? 'fixed inset-x-0 bottom-0 z-50 flex max-h-[90svh] rounded-t-2xl border-t shadow-2xl lg:inset-auto' : 'hidden'"
+          :role="sheetOpen ? 'dialog' : undefined"
+          :aria-modal="sheetOpen ? 'true' : undefined"
+          aria-labelledby="ticket-title"
+          data-ticket
+        >
+          <div v-if="sheetOpen" class="flex justify-center pt-2 lg:hidden" aria-hidden="true">
+            <span class="h-1.5 w-10 rounded-full bg-[#eadfce] dark:bg-[#3d2e28]" />
           </div>
-        </Card>
-      </section>
-
-      <div class="grid gap-6 xl:grid-cols-[1fr_420px]">
-        <Card class="p-4 sm:p-6">
-          <ProductTable
-            :products="receipt.products"
-            :errors="receipt.productErrors"
-            :product-suggestions="productSuggestions"
-            :issued-on="receipt.issuedOn"
+          <ReceiptTicket
+            :name-suggestions="productSuggestions"
             :auto-filled-ids="warrantyAutoFill.filledIds.value"
-            @add-product="addProduct"
-            @update-product="updateProduct"
-            @remove-product="removeProduct"
-            @reset-product="resetProducts"
-            @reorder-product="reorderProducts"
+            :pending-count="pendingCount"
+            :is-syncing="isSyncing"
+            :is-copying="isCopying"
+            :is-generating="isGenerating"
+            :can-edit-shop="canEditShop"
+            :has-content="hasContent"
+            @add-custom="addProduct"
+            @remove-line="removeProduct"
             @apply-warranty="applyWarrantyToAll"
             @name-picked="warrantyAutoFill.pick"
             @name-blur="warrantyAutoFill.settle"
+            @save-to-products="saveLineToProducts"
+            @start-over="resetProducts"
+            @preview="openReceiptPreview"
+            @copy-image="copyReceiptImage"
+            @history="openHistory"
+            @continue="continueToCustomerInfo"
+            @sync="syncPendingReceipts"
+            @add-terms="openBusinessInfo('warrantyTerms')"
+            @close="closeSheet"
           />
-        </Card>
+        </aside>
+      </div>
+    </div>
 
-        <Card class="p-4 sm:p-6">
-          <!-- Template selector -->
-          <div class="mb-5">
-            <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-[#854836]">{{ t('template.label') }}</p>
-            <div class="flex gap-1 rounded-lg border border-[#eadfce] bg-[#faf9f7] p-1 dark:border-[#3d2e28] dark:bg-[#1e1b18]">
-              <button
-                class="flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
-                :class="settings.selectedTemplate === 'standard'
-                  ? 'bg-[#ffb22c] text-black shadow-sm'
-                  : 'text-[#6b5a50] hover:text-black dark:text-[#b09080] dark:hover:text-[#f7f7f7]'"
-                @click="settings.selectedTemplate = 'standard'"
-              >
-                {{ t('template.standard') }}
-              </button>
-              <button
-                class="flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
-                :class="settings.selectedTemplate === 'elderly'
-                  ? 'bg-[#ffb22c] text-black shadow-sm'
-                  : 'text-[#6b5a50] hover:text-black dark:text-[#b09080] dark:hover:text-[#f7f7f7]'"
-                @click="settings.selectedTemplate = 'elderly'"
-              >
-                {{ t('template.elderly') }}
-              </button>
-            </div>
-          </div>
-
-          <!-- Paper size selector -->
-          <div class="mb-5">
-            <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-[#854836]">{{ t('paperSize.label') }}</p>
-            <div class="flex gap-1 rounded-lg border border-[#eadfce] bg-[#faf9f7] p-1 dark:border-[#3d2e28] dark:bg-[#1e1b18]">
-              <button
-                v-for="size in paperSizeOptions"
-                :key="size"
-                class="flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
-                :class="settings.paperSize.preset === size
-                  ? 'bg-[#ffb22c] text-black shadow-sm'
-                  : 'text-[#6b5a50] hover:text-black dark:text-[#b09080] dark:hover:text-[#f7f7f7]'"
-                @click="size === 'custom' ? settings.setCustomSize(settings.paperSize.widthMm, settings.paperSize.heightMm) : settings.setPaperSize(size)"
-              >
-                {{ t(`paperSize.${size}`) }}
-              </button>
-            </div>
-            <div v-if="settings.paperSize.preset === 'custom'" class="mt-3 grid grid-cols-2 gap-3">
-              <div>
-                <label class="mb-1 block text-xs font-medium text-[#6b5a50] dark:text-[#b09080]" for="paper-width">{{ t('paperSize.width') }}</label>
-                <Input
-                  id="paper-width"
-                  type="number"
-                  inputmode="numeric"
-                  :model-value="settings.paperSize.widthMm"
-                  @change="handleCustomWidth"
-                />
-              </div>
-              <div>
-                <label class="mb-1 block text-xs font-medium text-[#6b5a50] dark:text-[#b09080]" for="paper-height">{{ t('paperSize.height') }}</label>
-                <Input
-                  id="paper-height"
-                  type="number"
-                  inputmode="numeric"
-                  :model-value="settings.paperSize.heightMm"
-                  @change="handleCustomHeight"
-                />
-              </div>
-            </div>
-          </div>
-
-          <div class="flex items-center justify-between">
-            <div>
-              <h2 class="text-lg font-semibold text-black dark:text-[#f7f7f7]">{{ t('summary.receiptSummary') }}</h2>
-              <p class="mt-1 text-sm text-[#6b5a50] dark:text-[#b09080]">{{ receipt.receiptNumber }}</p>
-            </div>
-            <span class="rounded-md bg-[#fff8ed] px-3 py-1 text-sm font-medium text-[#854836] dark:bg-[#2a1f15]">{{ t('app.draftSaved') }}</span>
-          </div>
-
-          <button
-            v-if="pendingCount > 0"
-            type="button"
-            class="mt-4 flex w-full items-center gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2.5 text-left text-sm font-medium text-orange-900 transition-colors hover:bg-orange-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB22C] disabled:opacity-60 dark:border-orange-900/60 dark:bg-orange-900/20 dark:text-orange-200"
-            :disabled="isSyncing"
-            @click="syncPendingReceipts"
-          >
-            <Loader2 v-if="isSyncing" class="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
-            <CloudUpload v-else class="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span class="min-w-0 flex-1">{{ t('sync.pending', pendingCount) }}</span>
-            <span class="shrink-0 underline underline-offset-2">{{ t('sync.now') }}</span>
-          </button>
-
-          <Separator class="my-5" />
-
-          <div class="space-y-3 text-sm">
-            <div class="flex justify-between gap-4 text-[#6b5a50] dark:text-[#b09080]">
-              <span>{{ t('summary.subtotal') }}</span>
-              <span class="font-medium text-black dark:text-[#f7f7f7]">{{ formatCurrency(receipt.subtotal) }}</span>
-            </div>
-            <div class="flex justify-between gap-4 text-[#6b5a50] dark:text-[#b09080]">
-              <span>{{ t('summary.deliveryFee') }}</span>
-              <span class="font-medium text-black dark:text-[#f7f7f7]">{{ formatCurrency(receipt.deliveryFee) }}</span>
-            </div>
-            <div class="flex justify-between gap-4 text-[#6b5a50] dark:text-[#b09080]">
-              <span>{{ t('summary.discount') }}</span>
-              <span class="font-medium text-black dark:text-[#f7f7f7]">{{ formatCurrency(receipt.discount) }}</span>
-            </div>
-            <Separator />
-            <div class="flex items-center justify-between gap-4 text-lg font-bold text-black dark:text-[#f7f7f7]">
-              <span>{{ t('summary.finalTotal') }}</span>
-              <span>{{ formatCurrency(receipt.finalTotal) }}</span>
-            </div>
-          </div>
-
-          <div class="mt-6 rounded-lg border border-[#eadfce] bg-[#faf9f7] p-4 dark:border-[#3d2e28] dark:bg-[#1e1b18]">
-            <h3 class="text-sm font-semibold text-black dark:text-[#f7f7f7]">{{ t('summary.previewData') }}</h3>
-            <dl class="mt-3 space-y-2 text-sm text-[#6b5a50] dark:text-[#b09080]">
-              <div class="flex justify-between gap-4">
-                <dt>{{ t('summary.receiptDate') }}</dt>
-                <dd class="font-medium text-black dark:text-[#f7f7f7]">{{ receipt.receiptDate }}</dd>
-              </div>
-              <div class="flex justify-between gap-4">
-                <dt>{{ t('summary.products') }}</dt>
-                <dd class="font-medium text-black dark:text-[#f7f7f7]">{{ receipt.products.length }}</dd>
-              </div>
-              <div class="flex justify-between gap-4">
-                <dt>{{ t('summary.totalUnits') }}</dt>
-                <dd class="font-medium text-black dark:text-[#f7f7f7]">{{ receipt.totalQuantity }}</dd>
-              </div>
-              <div v-if="receipt.warrantyCount" class="flex justify-between gap-4">
-                <dt>{{ t('summary.warranty') }}</dt>
-                <dd class="font-medium text-black dark:text-[#f7f7f7]">{{ t('summary.warrantyCount', { count: receipt.warrantyCount, total: receipt.products.length }) }}</dd>
-              </div>
-              <!-- Whether the shop's warranty conditions print, with a way to add them. -->
-              <div v-if="receipt.warrantyCount" class="flex items-center justify-between gap-4">
-                <dt>{{ t('summary.warrantyTerms') }}</dt>
-                <dd v-if="businessInfo.warrantyTerms.trim()" class="font-medium text-black dark:text-[#f7f7f7]">{{ t('summary.warrantyTermsPrinted') }}</dd>
-                <!-- The weight sits here: style.css resets a button's font (see the Tailwind layer note). -->
-                <dd v-else-if="canEditShop" class="font-semibold">
-                  <button
-                    type="button"
-                    class="rounded text-[#854836] underline decoration-[#ffb22c] decoration-2 underline-offset-4 outline-none hover:text-black focus-visible:ring-2 focus-visible:ring-[#ffb22c] dark:text-[#f0c27a] dark:hover:text-white"
-                    :aria-label="t('summary.warrantyTermsAddLabel')"
-                    @click="openBusinessInfo('warrantyTerms')"
-                  >
-                    {{ t('summary.warrantyTermsAdd') }}
-                  </button>
-                </dd>
-                <dd v-else class="font-medium text-black dark:text-[#f7f7f7]">{{ t('summary.warrantyTermsNone') }}</dd>
-              </div>
-            </dl>
-          </div>
-
-          <div class="mt-6 grid gap-3">
-            <Button variant="outline" class="w-full" @click="openReceiptPreview">
-              <Eye class="h-4 w-4" aria-hidden="true" />
-              {{ t('app.preview') }}
-            </Button>
-            <Button variant="outline" class="w-full" :disabled="isCopying" @click="copyReceiptImage">
-              <Loader2 v-if="isCopying" class="h-4 w-4 animate-spin" aria-hidden="true" />
-              <Copy v-else class="h-4 w-4" aria-hidden="true" />
-              {{ t('dialog.copyImage') }}
-            </Button>
-            <Button variant="outline" class="w-full" @click="isHistoryOpen = true">
-              <History class="h-4 w-4" aria-hidden="true" />
-              {{ t('history.title') }}
-            </Button>
-            <Button class="w-full" :disabled="isGenerating" @click="continueToCustomerInfo">
-              {{ t('app.continue') }}
-            </Button>
-          </div>
-        </Card>
+    <!-- Phone: what's on the ticket, and the way to it. -->
+    <div
+      class="fixed inset-x-0 bottom-0 z-30 border-t border-[#eadfce] bg-white/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 shadow-[0_-6px_18px_rgba(133,72,54,0.08)] backdrop-blur dark:border-[#3d2e28] dark:bg-[#252320]/95 lg:hidden"
+      data-ticket-bar
+    >
+      <div class="mx-auto flex max-w-7xl items-center gap-3">
+        <div class="min-w-0 flex-1" aria-live="polite">
+          <p class="truncate text-xs font-medium text-[#6b5a50] dark:text-[#b09080]">{{ barSummary }}</p>
+          <p class="text-lg font-bold tabular-nums text-black dark:text-[#f7f7f7]">{{ formatCurrency(receipt.finalTotal) }}</p>
+        </div>
+        <div class="text-sm font-semibold">
+          <Button class="h-11 px-5" :aria-expanded="sheetOpen" data-view-ticket @click="sheetOpen = true">
+            {{ t('ticket.view') }}
+            <ChevronUp class="h-4 w-4" aria-hidden="true" />
+          </Button>
+        </div>
       </div>
     </div>
 
@@ -716,6 +710,17 @@ function handleCustomHeight(event) {
     />
 
     <BusinessInfoDialog v-model:open="isBusinessInfoOpen" :focus="businessInfoFocus" />
+
+    <!-- "Save to products" from a custom item, or "Add product" while the list is empty. Hiding
+         and restoring stay on the Products screen. -->
+    <ProductFormDialog
+      v-model:open="productFormOpen"
+      :product="productFormEditing"
+      :initial="productFormInitial"
+      :can-hide="false"
+      @saved="onProductSaved"
+      @open-product="openExistingProduct"
+    />
 
     <ReceiptHistoryPanel
       v-model:open="isHistoryOpen"

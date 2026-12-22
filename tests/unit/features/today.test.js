@@ -337,6 +337,7 @@ async function mountWith(component, { user = OWNER, path = '/' } = {}) {
     routes: [
       { path: '/', name: 'today', component: { template: '<div />' } },
       { path: '/receipts', name: 'receipts', component: { template: '<div />' } },
+      { path: '/products', name: 'products', component: { template: '<div />' } },
       { path: '/agreements', name: 'agreements', component: { template: '<div />' } },
       { path: '/agreements/new', name: 'agreement-new', component: { template: '<div />' } },
       { path: '/agreements/:id', name: 'agreement', component: { template: '<div />' } },
@@ -359,6 +360,7 @@ describe('the top bar', () => {
     expect(wrapper.get('[data-today-badge]').text()).toBe('99+')
     expect(links[0].attributes('aria-label')).toBe('Today, 120 payments to confirm')
     expect(links[0].attributes('aria-current')).toBe('page')
+    expect(links.map((link) => link.text().replace(/\d+\+?$/, '').trim())).toEqual(['Today', 'Receipts', 'Products', 'Agreements', 'Customers'])
     wrapper.unmount()
   })
 

@@ -3,6 +3,7 @@
 import { formatDateElderly } from '../../lib/utils'
 import { localIsoDate, parseIsoDate } from '../../lib/receiptNumber'
 import { centsToRiel, MAX_RATE, MIN_RATE, rielToCents } from '../../lib/riel'
+import { centsToDecimal } from '../../lib/money'
 
 export const PAYMENT_METHODS = ['cash', 'aba', 'acleda', 'wing', 'other']
 // Quick amounts offered as chips (cents); only those that fit the remaining balance are shown.
@@ -125,11 +126,8 @@ export function formFromPayment(payment) {
   }
 }
 
-// 35050 → "350.50": an exact decimal string, never a float.
-export function centsToDecimal(cents) {
-  const whole = Math.floor(cents / 100)
-  return `${whole}.${String(cents % 100).padStart(2, '0')}`
-}
+// 35050 → "350.50" (kept in lib/money.js, which receipt lines use too).
+export { centsToDecimal }
 
 // The dollar value a riel amount counts for, like the server (PaymentAmount): rounded down. What
 // remains is shown in riel rounded down too, and paying that much settles the balance in full, even
