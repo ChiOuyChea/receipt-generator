@@ -2,6 +2,8 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatCurrency } from '../../lib/utils'
+import { hasWarranty, warrantyPrintedText } from '../../lib/warranty'
+import { WARRANTY_ICON_URL } from './warrantyIcon'
 import { useBusinessInfoStore } from '../../stores/businessInfoStore'
 
 const { t } = useI18n()
@@ -32,7 +34,24 @@ const props = defineProps({
     type: Number,
     default: 794,
   },
+  // The receipt date (ISO): warranty end dates count from it.
+  issuedOn: {
+    type: String,
+    default: '',
+  },
+  // The shop's warranty conditions, printed when a product has a warranty.
+  warrantyTerms: {
+    type: String,
+    default: '',
+  },
 })
+
+// "Warranty 6 months · until 13-06-2027" per product id ('' without a warranty).
+const warrantyLines = computed(() =>
+  Object.fromEntries(props.products.map((product) => [product.id, warrantyPrintedText(t, product.warranty, props.issuedOn, 'elderly')])),
+)
+
+const printedWarrantyTerms = computed(() => (props.products.some(hasWarranty) ? props.warrantyTerms.trim() : ''))
 
 const shopName = computed(() => businessInfo.shopName || t('pdf.shopName'))
 const shopAddress = computed(() => businessInfo.shopAddress || t('pdf.shopAddress'))
@@ -120,7 +139,8 @@ const deliveryServiceName = computed(() => {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(product, index) in products" :key="product.id">
+          <template v-for="(product, index) in products" :key="product.id">
+          <tr :class="{ 'pde-row-with-warranty': warrantyLines[product.id] }">
             <td class="pde-index">{{ index + 1 }}</td>
             <td class="pde-product-name">{{ product.name }}</td>
             <td class="pde-right">{{ product.quantity }}</td>
@@ -129,6 +149,12 @@ const deliveryServiceName = computed(() => {
               {{ formatCurrency(Number(product.quantity) * Number(product.unitPrice)) }}
             </td>
           </tr>
+          <!-- Its own row under the name, across the table, so it stays readable on narrow paper. -->
+          <tr v-if="warrantyLines[product.id]" class="pde-warranty-row">
+            <td></td>
+            <td colspan="4"><span class="pde-warranty"><img class="pde-warranty-icon" :src="WARRANTY_ICON_URL" alt="" width="16" height="16" />{{ warrantyLines[product.id] }}</span></td>
+          </tr>
+          </template>
         </tbody>
       </table>
     </section>
@@ -157,6 +183,10 @@ const deliveryServiceName = computed(() => {
     <footer class="pde-footer">
       <p class="pde-thanks">{{ t('pdf.thanks') }}</p>
       <p class="pde-contact">{{ contactText }}</p>
+      <div v-if="printedWarrantyTerms" class="pde-warranty-terms">
+        <p class="pde-warranty-terms-title">{{ t('warranty.conditionsTitle') }}</p>
+        <p class="pde-warranty-terms-text">{{ printedWarrantyTerms }}</p>
+      </div>
       <p class="pde-notes">{{ customerInfo.notes || t('pdf.notes') }}</p>
     </footer>
   </article>
@@ -325,6 +355,35 @@ const deliveryServiceName = computed(() => {
   font-weight: 700;
 }
 
+/* A product with a warranty: its warranty line is the next row, 6px below the name, and the two
+   rows share one bottom border. */
+.pde-table .pde-row-with-warranty td {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.pde-table .pde-warranty-row td {
+  padding-top: 6px;
+}
+
+.pde-warranty {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: #854836;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* Centred on the first line: (15px × 1.4 − 16px) / 2. */
+.pde-warranty-icon {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin-top: 2.5px;
+}
+
 /* ─── Summary ─── */
 .pde-summary {
   margin-top: 20px;
@@ -373,6 +432,30 @@ const deliveryServiceName = computed(() => {
 
 .pde-contact {
   margin: 8px 0 0;
+}
+
+.pde-warranty-terms {
+  margin: 12px 0 0;
+  padding: 12px 16px;
+  border: 1px dashed #ffb22c;
+  border-radius: 6px;
+}
+
+.pde-warranty-terms-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #854836;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.pde-warranty-terms-text {
+  margin: 6px 0 0;
+  font-size: 15px;
+  color: #333333;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
 .pde-notes {

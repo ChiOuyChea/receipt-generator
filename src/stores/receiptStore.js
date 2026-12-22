@@ -1,15 +1,30 @@
 import { defineStore } from 'pinia'
 import { toNumber, formatDate, formatDateElderly } from '../lib/utils'
+import { localIsoDate } from '../lib/receiptNumber'
+import { WARRANTY_UNITS, hasWarranty, isValidWarranty, normalizeWarranty } from '../lib/warranty'
 
 const STORAGE_KEY = 'receipt-pdf-creation-draft'
 
-function createProduct(overrides = {}) {
+// warranty: null, or { value: '6', unit: 'month' } (src/lib/warranty.js). Products saved before
+// warranties existed have no warranty key, which reads as none.
+export function createProduct(overrides = {}) {
   return {
     id: crypto.randomUUID(),
     name: '',
     quantity: '1',
     unitPrice: '',
+    warranty: null,
     ...overrides,
+  }
+}
+
+// The receipt date in the forms the receipt uses: ISO for working out warranty end dates, and the
+// two printed styles.
+function receiptDates(now = new Date()) {
+  return {
+    issuedOn: localIsoDate(now),
+    receiptDate: formatDate(now),
+    receiptDateElderly: formatDateElderly(now),
   }
 }
 
@@ -44,10 +59,12 @@ export const useReceiptStore = defineStore('receipt', {
         notes: draft?.customerInfo?.notes ?? '',
       },
       receiptNumber: draft?.receiptNumber ?? createReceiptNumber(),
-      receiptDate: formatDate(new Date()),
-      receiptDateElderly: formatDateElderly(new Date()),
+      ...receiptDates(),
       productErrors: {},
       customerErrors: {},
+      // Products to auto-fill a warranty for once a past sale is known (made from an agreement at
+      // hand-over; see useWarrantyAutoFill). Not saved with the draft.
+      warrantyAutoFillIds: [],
     }
   },
 
@@ -57,6 +74,9 @@ export const useReceiptStore = defineStore('receipt', {
 
     totalQuantity: (state) =>
       state.products.reduce((sum, p) => sum + toNumber(p.quantity), 0),
+
+    // Products with a warranty that will print.
+    warrantyCount: (state) => state.products.filter(hasWarranty).length,
 
     deliveryFee: (state) =>
       Math.max(0, toNumber(state.customerInfo.deliveryFee)),
@@ -97,6 +117,23 @@ export const useReceiptStore = defineStore('receipt', {
       if (idx !== -1) this.products[idx] = updatedProduct
     },
 
+    // Gives every product the same warranty ("Apply to all"). Returns what to pass to
+    // restoreWarranties to undo it.
+    applyWarrantyToAll(warranty) {
+      const clean = normalizeWarranty(warranty)
+      if (!clean) return null
+      const previous = Object.fromEntries(this.products.map((p) => [p.id, p.warranty ?? null]))
+      this.products = this.products.map((p) => ({ ...p, warranty: { ...clean } }))
+      for (const errors of Object.values(this.productErrors)) delete errors.warranty
+      return previous
+    },
+
+    // Puts back the warranties applyWarrantyToAll replaced (products removed since are skipped).
+    restoreWarranties(previous) {
+      if (!previous) return
+      this.products = this.products.map((p) => (p.id in previous ? { ...p, warranty: previous[p.id] } : p))
+    },
+
     removeProduct(productId) {
       if (this.products.length === 1) return
       this.products = this.products.filter((p) => p.id !== productId)
@@ -116,6 +153,7 @@ export const useReceiptStore = defineStore('receipt', {
     resetDraft() {
       this.products = [createProduct()]
       this.productErrors = {}
+      this.warrantyAutoFillIds = []
       this.customerInfo = {
         customerName: '',
         phoneNumber: '',
@@ -134,8 +172,17 @@ export const useReceiptStore = defineStore('receipt', {
       this.receiptNumber = createReceiptNumber()
     },
 
+    // The receipt prints the day it is made: a page left open overnight would otherwise print the
+    // day it was opened (and warranty end dates counted from it).
+    refreshReceiptDate(now = new Date()) {
+      const dates = receiptDates(now)
+      if (dates.issuedOn === this.issuedOn) return
+      Object.assign(this, dates)
+    },
+
     duplicateFrom(entry) {
-      this.products = entry.products.map((p) => ({ ...p, id: crypto.randomUUID() }))
+      this.products = entry.products.map((p) => ({ ...p, id: crypto.randomUUID(), warranty: normalizeWarranty(p.warranty) }))
+      this.warrantyAutoFillIds = []
       this.customerInfo = {
         customerName: entry.customerInfo?.customerName ?? '',
         phoneNumber: entry.customerInfo?.phoneNumber ?? '',
@@ -148,6 +195,7 @@ export const useReceiptStore = defineStore('receipt', {
         notes: entry.customerInfo?.notes ?? '',
       }
       this.receiptNumber = createReceiptNumber()
+      this.refreshReceiptDate()
     },
 
     validateProducts(t) {
@@ -160,6 +208,10 @@ export const useReceiptStore = defineStore('receipt', {
         if (!product.name.trim()) errors.name = t('validation.productRequired')
         if (toNumber(product.quantity) <= 0) errors.quantity = t('validation.quantityPositive')
         if (product.unitPrice === '' || toNumber(product.unitPrice) < 0) errors.unitPrice = t('validation.priceValid')
+        if (product.warranty && !isValidWarranty(product.warranty)) {
+          const unit = product.warranty.unit in WARRANTY_UNITS ? product.warranty.unit : 'month'
+          errors.warranty = t(`validation.warranty.${unit}`)
+        }
         if (Object.keys(errors).length) this.productErrors[product.id] = errors
       })
 

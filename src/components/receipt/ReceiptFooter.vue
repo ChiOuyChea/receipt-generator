@@ -8,6 +8,11 @@ defineProps({
     type: String,
     default: '',
   },
+  // Printed above the notes when not empty (only receipts with a warranty pass it).
+  warrantyTerms: {
+    type: String,
+    default: '',
+  },
 })
 
 const { t } = useI18n()
@@ -27,6 +32,10 @@ const contactText = computed(() => {
       <div>
         <p class="pdf-footer-title">{{ t('pdf.thanks') }}</p>
         <p class="pdf-footer-copy">{{ contactText }}</p>
+        <div v-if="warrantyTerms" class="pdf-warranty-terms">
+          <p class="pdf-warranty-terms-title">{{ t('warranty.conditionsTitle') }}</p>
+          <p class="pdf-warranty-terms-text">{{ warrantyTerms }}</p>
+        </div>
         <p class="pdf-notes">{{ notes || t('pdf.notes') }}</p>
       </div>
       <div class="pdf-qr">{{ t('pdf.qr') }}</div>
@@ -58,6 +67,30 @@ const contactText = computed(() => {
 
 .pdf-footer-copy {
   margin: 8px 0 0;
+}
+
+.pdf-warranty-terms {
+  margin: 16px 0 0;
+  padding: 12px;
+  border: 1px dashed #ffb22c;
+  border-radius: 6px;
+}
+
+.pdf-warranty-terms-title {
+  margin: 0;
+  color: #854836;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+.pdf-warranty-terms-text {
+  margin: 6px 0 0;
+  color: #475569;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
 .pdf-notes {

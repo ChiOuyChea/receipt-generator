@@ -18,9 +18,19 @@ defineProps({
     type: Array,
     default: () => [],
   },
+  // The receipt date (ISO), for warranty end dates.
+  issuedOn: {
+    type: String,
+    default: '',
+  },
+  // Products whose warranty was filled from a past sale of the same name.
+  autoFilledIds: {
+    type: Set,
+    default: () => new Set(),
+  },
 })
 
-const emit = defineEmits(['add-product', 'update-product', 'remove-product', 'reorder-product'])
+const emit = defineEmits(['add-product', 'update-product', 'remove-product', 'reorder-product', 'apply-warranty', 'name-picked', 'name-blur'])
 const { t } = useI18n()
 </script>
 
@@ -65,10 +75,16 @@ const { t } = useI18n()
         :errors="errors[product.id]"
         :can-remove="products.length > 1"
         :product-suggestions="productSuggestions"
+        :issued-on="issuedOn"
+        :can-apply-warranty="products.length > 1"
+        :warranty-auto-filled="autoFilledIds.has(product.id)"
         @update-product="emit('update-product', $event)"
         @remove="emit('remove-product', $event)"
         @focus-next="emit('add-product')"
         @reorder="emit('reorder-product', $event)"
+        @apply-warranty="emit('apply-warranty', $event)"
+        @name-picked="emit('name-picked', $event)"
+        @name-blur="emit('name-blur', $event)"
       />
     </TransitionGroup>
   </div>

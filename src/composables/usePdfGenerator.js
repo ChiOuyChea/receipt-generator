@@ -218,6 +218,36 @@ function getPdfCaptureCss(widthPx) {
     color: #334155;
   }
 
+  .pdf-table .pdf-row-with-warranty td {
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  .pdf-table .pdf-warranty-row td {
+    padding-top: 4px;
+  }
+
+  .pdf-warranty {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    color: #854836;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.4;
+  }
+
+  /* On the first line, like the page (1.9px there). html2canvas draws receipt text lower than the
+     browser lays it out (the receipt keeps that, unchanged), so here the icon sits lower to stay
+     level with its text (measured in Edge). */
+  .pdf-warranty-icon {
+    display: block;
+    flex-shrink: 0;
+    width: 13px;
+    height: 13px;
+    margin-top: 3.5px;
+  }
+
   .pdf-line-total {
     color: #000000;
     font-weight: 600;
@@ -275,6 +305,30 @@ function getPdfCaptureCss(widthPx) {
 
   .pdf-footer-copy {
     margin: 8px 0 0;
+  }
+
+  .pdf-warranty-terms {
+    margin: 16px 0 0;
+    padding: 12px;
+    border: 1px dashed #ffb22c;
+    border-radius: 6px;
+  }
+
+  .pdf-warranty-terms-title {
+    margin: 0;
+    color: #854836;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    line-height: 1.3;
+    text-transform: uppercase;
+  }
+
+  .pdf-warranty-terms-text {
+    margin: 6px 0 0;
+    color: #475569;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
   }
 
   .pdf-notes {
@@ -474,6 +528,34 @@ function getPdfCaptureCssElderly(widthPx) {
 
   .pde-line-total { font-weight: 700; }
 
+  .pde-table .pde-row-with-warranty td {
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  .pde-table .pde-warranty-row td {
+    padding-top: 6px;
+  }
+
+  .pde-warranty {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    color: #854836;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  /* 2.5px on the page; lower here for the same reason as .pdf-warranty-icon. */
+  .pde-warranty-icon {
+    display: block;
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    margin-top: 8px;
+  }
+
   .pde-summary {
     margin-top: 20px;
     padding: 18px 20px;
@@ -520,6 +602,30 @@ function getPdfCaptureCssElderly(widthPx) {
 
   .pde-contact { margin: 8px 0 0; }
 
+  .pde-warranty-terms {
+    margin: 12px 0 0;
+    padding: 12px 16px;
+    border: 1px dashed #ffb22c;
+    border-radius: 6px;
+  }
+
+  .pde-warranty-terms-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 700;
+    color: #854836;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .pde-warranty-terms-text {
+    margin: 6px 0 0;
+    font-size: 15px;
+    color: #333333;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+  }
+
   .pde-notes {
     margin: 12px 0 0;
     padding: 12px 16px;
@@ -531,11 +637,45 @@ function getPdfCaptureCssElderly(widthPx) {
 `
 }
 
+// Capture CSS per document type. html2canvas captures a clone of the page with every
+// stylesheet removed, so each document type brings its own self-contained CSS.
+// Unknown keys fall back to `standard`, exactly as the old `template === 'elderly'` check did.
+const BUILT_IN_CAPTURE_CSS = new Map([
+  ['standard', getPdfCaptureCss],
+  ['elderly', getPdfCaptureCssElderly],
+])
+const captureCssRegistry = new Map(BUILT_IN_CAPTURE_CSS)
+// Document types that keep the page's web-font stylesheet (Kantumruy Pro) in the capture.
+// The receipt templates don't, so their output stays exactly as it was.
+const keepsWebFonts = new Set()
+// Document types whose text is drawn on its true baseline (see holdBaselineProbeFix). The receipt
+// templates aren't, so their output stays exactly as it was.
+const fixesTextBaseline = new Set()
+
+export function registerCaptureCss(key, buildCss, { keepWebFonts = false, fixTextBaseline = false } = {}) {
+  if (BUILT_IN_CAPTURE_CSS.has(key)) {
+    throw new Error(`Capture CSS "${key}" is built in and cannot be replaced.`)
+  }
+  captureCssRegistry.set(key, buildCss)
+  if (keepWebFonts) keepsWebFonts.add(key)
+  else keepsWebFonts.delete(key)
+  if (fixTextBaseline) fixesTextBaseline.add(key)
+  else fixesTextBaseline.delete(key)
+}
+
+export function getCaptureCss(template, widthPx) {
+  const buildCss = captureCssRegistry.get(template) ?? captureCssRegistry.get('standard')
+  return buildCss(widthPx)
+}
+
 function preparePdfClone(documentClone, captureId, template, widthPx) {
-  documentClone.querySelectorAll('style, link[rel="stylesheet"]').forEach((node) => node.remove())
+  const removable = keepsWebFonts.has(template)
+    ? 'style, link[rel="stylesheet"]:not([href*="fonts.googleapis.com"])'
+    : 'style, link[rel="stylesheet"]'
+  documentClone.querySelectorAll(removable).forEach((node) => node.remove())
 
   const style = documentClone.createElement('style')
-  style.textContent = template === 'elderly' ? getPdfCaptureCssElderly(widthPx) : getPdfCaptureCss(widthPx)
+  style.textContent = getCaptureCss(template, widthPx)
   documentClone.head.appendChild(style)
 
   documentClone.documentElement.style.background = '#ffffff'
@@ -549,29 +689,143 @@ function preparePdfClone(documentClone, captureId, template, widthPx) {
   })
 }
 
+// html2canvas finds each font's baseline by measuring in *this* page (not its clone): it appends
+// `<div style="visibility: hidden"><span>Hidden Text</span><img width="1" height="1"></div>` to
+// <body> and reads where the 1×1 image sits. Tailwind's preflight makes every <img> a block, so the
+// image drops below the line and every line of text is drawn too low: 7 px at 13 px, more for
+// bigger text. It shows wherever text sits in a snug box, like the "លើកទី ១" pill. While such a
+// capture runs, that probe image stays inline. Counted, so overlapping captures share it.
+const BASELINE_FIX_ATTRIBUTE = 'data-capture-baseline-fix'
+const BASELINE_FIX_CSS = `body[${BASELINE_FIX_ATTRIBUTE}] > div[style*="visibility: hidden"] > img { display: inline !important; }`
+let baselineFixHolders = 0
+
+function holdBaselineProbeFix() {
+  if (typeof document === 'undefined' || !document.body) return () => {}
+  if (!document.head.querySelector(`style[${BASELINE_FIX_ATTRIBUTE}]`)) {
+    const style = document.createElement('style')
+    style.setAttribute(BASELINE_FIX_ATTRIBUTE, '')
+    style.textContent = BASELINE_FIX_CSS
+    document.head.appendChild(style)
+  }
+  baselineFixHolders += 1
+  document.body.setAttribute(BASELINE_FIX_ATTRIBUTE, '')
+
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    baselineFixHolders -= 1
+    if (baselineFixHolders === 0) document.body.removeAttribute(BASELINE_FIX_ATTRIBUTE)
+  }
+}
+
+const FONT_WAIT_TIMEOUT_MS = 3000
+
+// The first export after page load could otherwise render Khmer text with a fallback font.
+// Capped so a stuck font request never blocks the export.
+async function waitForFonts() {
+  const fontsReady = document.fonts?.ready
+  if (!fontsReady) return
+
+  let timer
+  await Promise.race([
+    fontsReady,
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, FONT_WAIT_TIMEOUT_MS)
+    }),
+  ])
+  clearTimeout(timer)
+}
+
+async function captureCanvas(element, template, widthPx) {
+  const captureId = crypto.randomUUID()
+  element.setAttribute('data-pdf-capture-root', captureId)
+  const releaseBaselineFix = fixesTextBaseline.has(template) ? holdBaselineProbeFix() : () => {}
+
+  try {
+    await waitForFonts()
+    return await html2canvas(element, {
+      backgroundColor: '#ffffff',
+      scale: 2,
+      useCORS: true,
+      logging: false,
+      onclone: (documentClone) => preparePdfClone(documentClone, captureId, template, widthPx),
+    })
+  } finally {
+    releaseBaselineFix()
+    element.removeAttribute('data-pdf-capture-root')
+  }
+}
+
+function canvasToPngBlob(canvas) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Could not create the image.'))), 'image/png')
+  })
+}
+
+function canWriteImageToClipboard() {
+  if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) return false
+  return typeof ClipboardItem.supports === 'function' ? ClipboardItem.supports('image/png') : true
+}
+
+async function writeImageToClipboard(blobPromise) {
+  try {
+    // Passing the promise lets Safari keep the click gesture while the image renders.
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })])
+    return true
+  } catch {
+    // A rendering error must reach the caller, not turn into a fallback.
+    const blob = await blobPromise
+    try {
+      // Browsers that don't accept a promise in ClipboardItem still accept the finished blob.
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+      return true
+    } catch {
+      return false
+    }
+  }
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.rel = 'noopener'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 export function usePdfGenerator() {
   const isGenerating = shallowRef(false)
   const isCopying = shallowRef(false)
 
+  // paperConfig: { widthMm, heightMm, widthPx, fitContent? }
+  // fitContent (optional, off by default) makes a single page exactly as tall as the content,
+  // for short documents such as payment confirmations. Receipts keep the fixed paper size.
   async function generatePdf(element, receiptNumber, template = 'standard', paperConfig) {
     if (!element) {
       throw new Error('Receipt preview is not available.')
     }
 
-    const { widthMm, heightMm, widthPx } = paperConfig
+    const { widthMm, heightMm, widthPx, fitContent = false } = paperConfig
 
     isGenerating.value = true
-    const captureId = crypto.randomUUID()
-    element.setAttribute('data-pdf-capture-root', captureId)
 
     try {
-      const canvas = await html2canvas(element, {
-        backgroundColor: '#ffffff',
-        scale: 2,
-        useCORS: true,
-        logging: false,
-        onclone: (documentClone) => preparePdfClone(documentClone, captureId, template, widthPx),
-      })
+      const canvas = await captureCanvas(element, template, widthPx)
+      const imageData = canvas.toDataURL('image/png')
+
+      if (fitContent) {
+        const contentHeightMm = (canvas.height * widthMm) / canvas.width
+        const orientation = contentHeightMm >= widthMm ? 'p' : 'l'
+        const pdf = new jsPDF(orientation, 'mm', [widthMm, contentHeightMm])
+        pdf.addImage(imageData, 'PNG', 0, 0, widthMm, contentHeightMm)
+        pdf.save(`${receiptNumber}.pdf`)
+        return
+      }
 
       const pdf = new jsPDF('p', 'mm', [widthMm, heightMm])
       const pageWidth = pdf.internal.pageSize.getWidth()
@@ -581,7 +835,6 @@ export function usePdfGenerator() {
       let heightLeft = imageHeight
       let position = 0
 
-      const imageData = canvas.toDataURL('image/png')
       pdf.addImage(imageData, 'PNG', 0, position, imageWidth, imageHeight)
       heightLeft -= pageHeight
 
@@ -594,35 +847,82 @@ export function usePdfGenerator() {
 
       pdf.save(`${receiptNumber}.pdf`)
     } finally {
-      element.removeAttribute('data-pdf-capture-root')
       isGenerating.value = false
     }
   }
 
-  async function copyAsImage(element, template = 'standard', paperConfig = {}) {
+  // Resolves to how the image reached the user:
+  //   'copied'     – on the clipboard (desktop and recent mobile browsers)
+  //   'shared'     – through the system share sheet (mobile browsers that can't copy images)
+  //   'downloaded' – saved as a PNG file (last resort, e.g. older Firefox)
+  //   'cancelled'  – the user closed the share sheet
+  // Rejects only when the image itself could not be rendered.
+  async function copyAsImage(element, template = 'standard', paperConfig = {}, options = {}) {
     if (!element) {
       throw new Error('Receipt preview is not available.')
     }
 
     const { widthPx = 794 } = paperConfig
+    const filename = `${options.filename || 'image'}.png`
 
     isCopying.value = true
-    const captureId = crypto.randomUUID()
-    element.setAttribute('data-pdf-capture-root', captureId)
+
+    // Rendering starts synchronously, before any await, so the clipboard call below still
+    // runs inside the user's click.
+    const blobPromise = captureCanvas(element, template, widthPx).then(canvasToPngBlob)
 
     try {
-      const canvas = await html2canvas(element, {
-        backgroundColor: '#ffffff',
-        scale: 2,
-        useCORS: true,
-        logging: false,
-        onclone: (documentClone) => preparePdfClone(documentClone, captureId, template, widthPx),
-      })
+      if (canWriteImageToClipboard() && (await writeImageToClipboard(blobPromise))) {
+        return 'copied'
+      }
 
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+      const blob = await blobPromise
+      const file = new File([blob], filename, { type: 'image/png' })
+
+      if (navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file] })
+          return 'shared'
+        } catch (error) {
+          if (error?.name === 'AbortError') return 'cancelled'
+          // Sharing isn't allowed here (e.g. the click gesture expired), so download instead.
+        }
+      }
+
+      downloadBlob(blob, filename)
+      return 'downloaded'
     } finally {
-      element.removeAttribute('data-pdf-capture-root')
+      isCopying.value = false
+    }
+  }
+
+  // Sends the image through the system share sheet (e.g. to Telegram on a phone).
+  // Resolves to 'shared', 'cancelled', or 'downloaded' where sharing files isn't supported.
+  async function shareAsImage(element, template = 'standard', paperConfig = {}, options = {}) {
+    if (!element) {
+      throw new Error('Preview is not available.')
+    }
+
+    const { widthPx = 794 } = paperConfig
+    const filename = `${options.filename || 'image'}.png`
+
+    isCopying.value = true
+    try {
+      const blob = await captureCanvas(element, template, widthPx).then(canvasToPngBlob)
+      const file = new File([blob], filename, { type: 'image/png' })
+
+      if (navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: options.title || undefined })
+          return 'shared'
+        } catch (error) {
+          if (error?.name === 'AbortError') return 'cancelled'
+        }
+      }
+
+      downloadBlob(blob, filename)
+      return 'downloaded'
+    } finally {
       isCopying.value = false
     }
   }
@@ -632,5 +932,16 @@ export function usePdfGenerator() {
     isCopying,
     generatePdf,
     copyAsImage,
+    shareAsImage,
+  }
+}
+
+// Whether this browser can share files at all (shows the Share button only where it works).
+export function canShareFiles() {
+  try {
+    return typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' &&
+      navigator.canShare({ files: [new File([''], 'x.png', { type: 'image/png' })] })
+  } catch {
+    return false
   }
 }

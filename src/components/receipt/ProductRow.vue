@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import Button from '../ui/Button.vue'
 import Input from '../ui/Input.vue'
 import AutocompleteInput from '../ui/AutocompleteInput.vue'
+import WarrantyField from './WarrantyField.vue'
 import { formatCurrency, toNumber } from '../../lib/utils'
 
 const props = defineProps({
@@ -24,9 +25,23 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  // The receipt date (ISO), for the warranty's end date.
+  issuedOn: {
+    type: String,
+    default: '',
+  },
+  canApplyWarranty: {
+    type: Boolean,
+    default: false,
+  },
+  // The warranty was filled from the last sale of this product's name.
+  warrantyAutoFilled: {
+    type: Boolean,
+    default: false,
+  },
 })
 
-const emit = defineEmits(['update-product', 'remove', 'focus-next', 'reorder'])
+const emit = defineEmits(['update-product', 'remove', 'focus-next', 'reorder', 'apply-warranty', 'name-picked', 'name-blur'])
 const isDragOver = ref(false)
 const { t } = useI18n()
 
@@ -96,6 +111,8 @@ function onDragLeave() {
         :placeholder="t('products.nameShort')"
         :suggestions="productSuggestions"
         @update:model-value="updateField('name', $event)"
+        @select="emit('name-picked', product.id)"
+        @blur="emit('name-blur', product.id)"
         @keydown.enter.prevent="emit('focus-next')"
       />
       <p v-if="errors.name" class="mt-1 text-xs text-rose-600">{{ errors.name }}</p>
@@ -145,12 +162,26 @@ function onDragLeave() {
     <Button
       variant="ghost"
       size="icon"
-      class="justify-self-end text-[#854836] hover:text-rose-600 cursor-pointer"
+      class="order-last justify-self-end text-[#854836] hover:text-rose-600 cursor-pointer md:order-none"
       :disabled="!canRemove"
       :aria-label="t('products.remove', { name: product.name || t('products.fallbackName') })"
       @click="emit('remove', product.id)"
     >
       <Trash2 class="h-4 w-4" aria-hidden="true" />
     </Button>
+
+    <WarrantyField
+      :id="product.id"
+      class="md:col-[2/-1] md:-mt-1"
+      :model-value="product.warranty ?? null"
+      :product-name="product.name"
+      :issued-on="issuedOn"
+      :error="errors.warranty ?? ''"
+      :can-apply-to-all="canApplyWarranty"
+      :auto-filled="warrantyAutoFilled"
+      @update:model-value="updateField('warranty', $event)"
+      @apply-all="emit('apply-warranty', $event)"
+      @focus-next="emit('focus-next')"
+    />
   </div>
 </template>

@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* The Laravel API (api/) lives in this repo; keep its PHP and vendor files out of class scanning. */
+@source not "../api";
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {

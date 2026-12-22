@@ -25,7 +25,8 @@ const props = defineProps({
   },
 })
 
-const emit = defineEmits(['update:modelValue'])
+// select: a suggestion was picked (after update:modelValue). blur: the field was left.
+const emit = defineEmits(['update:modelValue', 'select', 'blur'])
 const inputRef = useTemplateRef('inputRef')
 const isOpen = ref(false)
 const highlightedIndex = ref(-1)
@@ -48,6 +49,7 @@ function selectSuggestion(suggestion) {
   emit('update:modelValue', suggestion)
   isOpen.value = false
   highlightedIndex.value = -1
+  emit('select', suggestion)
 }
 
 function onKeydown(e) {
@@ -69,7 +71,8 @@ function onKeydown(e) {
   }
 }
 
-function onBlur() {
+function onBlur(event) {
+  emit('blur', event)
   window.setTimeout(() => {
     isOpen.value = false
   }, 150)

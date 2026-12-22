@@ -1,7 +1,7 @@
 <script setup>
-import ReceiptPage from './components/receipt/ReceiptPage.vue'
+import AppShell from './layouts/AppShell.vue'
 </script>
 
 <template>
-  <ReceiptPage />
+  <AppShell />
 </template>

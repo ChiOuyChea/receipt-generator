@@ -1,32 +1,28 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { API_ENABLED } from '../config'
+import { receiptHistoryLocal, RECEIPT_HISTORY_LIMIT } from '../api/adapters/receiptHistoryLocal'
+import { useRemoteReceiptHistory } from './useRemoteReceiptHistory'
+import { latestWarrantiesByName } from '../lib/warranty'
 
-const HISTORY_KEY = 'receipt-pdf-history'
-const MAX_ENTRIES = 50
+// Receipt history. Browser-only mode keeps the last 50 receipts in this browser, as always.
+// API mode uses the server (useRemoteReceiptHistory) behind the same interface.
 
-function loadHistory() {
-  try {
-    const raw = localStorage.getItem(HISTORY_KEY)
-    return raw ? JSON.parse(raw) : []
-  } catch {
-    return []
-  }
-}
+const repository = receiptHistoryLocal
 
-function saveHistory(entries) {
-  localStorage.setItem(HISTORY_KEY, JSON.stringify(entries))
-}
+const history = ref(API_ENABLED ? [] : repository.load())
 
-const history = ref(loadHistory())
+// The warranty on the latest sale of each product name (history is newest first), for auto-fill.
+const lastWarranties = computed(() => latestWarrantiesByName(history.value.map((entry) => entry.products)))
 
-export function useReceiptHistory() {
+function useLocalReceiptHistory() {
   function addEntry(data) {
     const entry = {
       id: crypto.randomUUID(),
       ...data,
       createdAt: new Date().toISOString(),
     }
-    history.value = [entry, ...history.value].slice(0, MAX_ENTRIES)
-    saveHistory(history.value)
+    history.value = [entry, ...history.value].slice(0, RECEIPT_HISTORY_LIMIT)
+    repository.save(history.value)
   }
 
   function getEntry(id) {
@@ -35,7 +31,7 @@ export function useReceiptHistory() {
 
   function deleteEntry(id) {
     history.value = history.value.filter((e) => e.id !== id)
-    saveHistory(history.value)
+    repository.save(history.value)
   }
 
   function getUniqueProductNames() {
@@ -51,5 +47,9 @@ export function useReceiptHistory() {
     return [...names].sort()
   }
 
-  return { history, addEntry, getEntry, deleteEntry, getUniqueProductNames }
+  return { history, addEntry, getEntry, deleteEntry, getUniqueProductNames, lastWarranties }
+}
+
+export function useReceiptHistory() {
+  return API_ENABLED ? useRemoteReceiptHistory() : useLocalReceiptHistory()
 }

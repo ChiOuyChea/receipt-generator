@@ -1,6 +1,6 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue'
-import { Copy, Eye, FileDown, History, Loader2, Moon, PackageCheck, ReceiptText, Settings, Sun, Truck, X } from 'lucide-vue-next'
+import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
+import { CloudUpload, Copy, Eye, FileDown, History, Loader2, Moon, PackageCheck, ReceiptText, Settings, Sun, Truck, X } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import Button from '../ui/Button.vue'
 import Card from '../ui/Card.vue'
@@ -17,10 +17,17 @@ import ReceiptPreviewElderly from './ReceiptPreviewElderly.vue'
 import ReceiptHistoryPanel from './ReceiptHistoryPanel.vue'
 import { usePdfGenerator } from '../../composables/usePdfGenerator'
 import { useReceiptHistory } from '../../composables/useReceiptHistory'
-import { useReceiptStore } from '../../stores/receiptStore'
+import { createProduct, useReceiptStore } from '../../stores/receiptStore'
 import { useSettingsStore, PAPER_PRESETS } from '../../stores/settingsStore'
 import { useBusinessInfoStore } from '../../stores/businessInfoStore'
 import { formatCurrency } from '../../lib/utils'
+import { printedWarrantyTerms, warrantyLength } from '../../lib/warranty'
+import { API_ENABLED } from '../../config'
+import { showToast as showAppToast } from '../../composables/useToast'
+import { useSessionStore } from '../../stores/sessionStore'
+import { useNextReceiptNumber } from '../../features/receipts/useNextReceiptNumber'
+import { useServerReceiptFlow } from '../../features/receipts/useServerReceiptFlow'
+import { useWarrantyAutoFill } from '../../features/receipts/useWarrantyAutoFill'
 import appLogo from '@/assets/receipt-generator.png'
 
 const { t } = useI18n()
@@ -29,20 +36,72 @@ const receipt = useReceiptStore()
 const settings = useSettingsStore()
 const businessInfo = useBusinessInfoStore()
 
-receipt._initPersistence()
-settings._initPersistence()
-businessInfo._initPersistence()
-
 const isDialogOpen = shallowRef(false)
 const isPreviewOpen = shallowRef(false)
 const isBusinessInfoOpen = shallowRef(false)
+// Which Business info field to put the cursor in when it opens ('' for none).
+const businessInfoFocus = shallowRef('')
+
+function openBusinessInfo(focus = '') {
+  businessInfoFocus.value = focus
+  isBusinessInfoOpen.value = true
+}
+
+// Only the owner edits shop info in API mode (staff see it read-only).
+const canEditShop = computed(() => !API_ENABLED || session.can('shop.update'))
 const toast = shallowRef(null)
 const receiptElement = useTemplateRef('receiptElement')
 
 const { isGenerating, isCopying, generatePdf, copyAsImage } = usePdfGenerator()
-const { history, addEntry, deleteEntry, getUniqueProductNames } = useReceiptHistory()
+const receiptHistory = useReceiptHistory()
+const { history, addEntry, deleteEntry, getUniqueProductNames } = receiptHistory
 const isHistoryOpen = shallowRef(false)
 const productSuggestions = computed(() => getUniqueProductNames())
+// A product's warranty follows the last sale of its name (W4).
+const warrantyAutoFill = useWarrantyAutoFill({ receipt, lastWarranties: receiptHistory.lastWarranties })
+
+// ── API mode only (receipts saved on the server, plan §5.6) ──────────────────
+const entryElement = useTemplateRef('entryElement')
+const session = API_ENABLED ? useSessionStore() : null
+const numbering = API_ENABLED ? useNextReceiptNumber(receipt) : null
+const serverFlow = API_ENABLED
+  ? useServerReceiptFlow({
+      receipt,
+      settings,
+      history: receiptHistory,
+      pdf: { generatePdf, copyAsImage },
+      getPaperConfig,
+      receiptElement,
+      entryElement,
+      shop: businessInfo,
+      notify: showToast,
+      t,
+    })
+  : null
+const renderEntry = serverFlow?.renderEntry ?? shallowRef(null)
+const pendingCount = API_ENABLED ? receiptHistory.pendingCount : computed(() => 0)
+const isSyncing = shallowRef(false)
+
+const historyPanelProps = computed(() =>
+  API_ENABLED
+    ? {
+        remote: true,
+        status: receiptHistory.status.value,
+        hasMore: receiptHistory.hasMore.value,
+        loadingMore: receiptHistory.isLoadingMore.value,
+        search: receiptHistory.search.value,
+        canDelete: session.can('records.delete'),
+        busy: isGenerating.value || isCopying.value,
+      }
+    : {},
+)
+
+if (API_ENABLED) {
+  onMounted(() => receiptHistory.refreshProductNames())
+  watch(isHistoryOpen, (open) => {
+    if (open) receiptHistory.refresh().catch(() => {})
+  })
+}
 
 const paperSizeOptions = ['a4', 'a5', 'a6', 'custom']
 
@@ -67,11 +126,17 @@ const summaryCards = computed(() => [
   },
 ])
 
-function showToast(nextToast) {
+function showToast(nextToast, { duration = 3000 } = {}) {
+  // API mode has one app-wide toast (below the top bar), so the two never overlap.
+  if (API_ENABLED) {
+    showAppToast(nextToast, { duration })
+    return
+  }
+
   toast.value = nextToast
   window.setTimeout(() => {
     if (toast.value === nextToast) toast.value = null
-  }, 3000)
+  }, duration)
 }
 
 function addProduct() {
@@ -97,6 +162,29 @@ function reorderProducts(payload) {
   receipt.reorderProducts(payload)
 }
 
+// "Apply to all products" from one product's warranty, with Undo.
+function applyWarrantyToAll(warranty) {
+  const previous = receipt.applyWarrantyToAll(warranty)
+  if (!previous) return
+  showToast(
+    {
+      title: t('warranty.appliedTitle', { count: receipt.products.length }),
+      description: t('warranty.appliedDescription', { length: warrantyLength(t, warranty) }),
+      type: 'success',
+      action: { label: t('ui.undo'), onClick: () => receipt.restoreWarranties(previous) },
+    },
+    { duration: 6000 },
+  )
+}
+
+// copyAsImage falls back to the share sheet or a download when the browser can't copy images.
+// 'cancelled' (user closed the share sheet) has no entry, so no toast is shown.
+const COPY_RESULT_MESSAGES = {
+  copied: { title: 'toast.imageCopiedTitle', description: 'toast.imageCopiedDescription' },
+  shared: { title: 'toast.imageSharedTitle', description: 'toast.imageSharedDescription' },
+  downloaded: { title: 'toast.imageDownloadedTitle', description: 'toast.imageDownloadedDescription' },
+}
+
 function getPaperConfig() {
   return {
     widthMm: settings.paperSize.widthMm,
@@ -106,6 +194,8 @@ function getPaperConfig() {
 }
 
 async function copyReceiptImage() {
+  warrantyAutoFill.flush()
+  receipt.refreshReceiptDate()
   const productsValid = receipt.validateProducts(t)
   const customerValid = receipt.validateCustomerInfo(t)
 
@@ -120,12 +210,13 @@ async function copyReceiptImage() {
 
   try {
     await nextTick()
-    await copyAsImage(receiptElement.value, settings.selectedTemplate, getPaperConfig())
-    showToast({
-      title: t('toast.imageCopiedTitle'),
-      description: t('toast.imageCopiedDescription'),
-      type: 'success',
+    const result = await copyAsImage(receiptElement.value, settings.selectedTemplate, getPaperConfig(), {
+      filename: receipt.receiptNumber,
     })
+    const messages = COPY_RESULT_MESSAGES[result]
+    if (messages) {
+      showToast({ title: t(messages.title), description: t(messages.description), type: 'success' })
+    }
   } catch {
     showToast({
       title: t('toast.copyFailedTitle'),
@@ -137,6 +228,7 @@ async function copyReceiptImage() {
 
 function duplicateReceipt(entry) {
   receipt.duplicateFrom(entry)
+  numbering?.refresh()
   settings.selectedTemplate = entry.templateType || 'standard'
   isHistoryOpen.value = false
   showToast({
@@ -167,6 +259,7 @@ onMounted(() => window.addEventListener('keydown', handleGlobalKeydown))
 onBeforeUnmount(() => window.removeEventListener('keydown', handleGlobalKeydown))
 
 function continueToCustomerInfo() {
+  warrantyAutoFill.flush()
   if (!receipt.validateProducts(t)) {
     showToast({
       title: t('toast.checkProductsTitle'),
@@ -180,10 +273,14 @@ function continueToCustomerInfo() {
 }
 
 function openReceiptPreview() {
+  warrantyAutoFill.flush()
+  receipt.refreshReceiptDate()
   isPreviewOpen.value = true
 }
 
 async function createPdf() {
+  warrantyAutoFill.flush()
+  receipt.refreshReceiptDate()
   const productsValid = receipt.validateProducts(t)
   const customerValid = receipt.validateCustomerInfo(t)
 
@@ -196,12 +293,22 @@ async function createPdf() {
     return
   }
 
+  // From here the receipt is made as it stands: auto-fill changes nothing while it's saved.
+  warrantyAutoFill.finish()
+
+  if (API_ENABLED) {
+    await createPdfOnServer()
+    return
+  }
+
   try {
     await nextTick()
     await generatePdf(receiptElement.value, receipt.receiptNumber, settings.selectedTemplate, getPaperConfig())
     addEntry({
       receiptNumber: receipt.receiptNumber,
       receiptDate: receipt.receiptDate,
+      issuedOn: receipt.issuedOn,
+      warrantyTerms: printedWarrantyTerms(receipt.products, businessInfo.warrantyTerms),
       products: receipt.products,
       customerInfo: receipt.customerInfo,
       totals: receipt.totals,
@@ -209,7 +316,7 @@ async function createPdf() {
     })
     isDialogOpen.value = false
     receipt.refreshReceiptNumber()
-    receipt.products = [{ id: crypto.randomUUID(), name: '', quantity: '1', unitPrice: '' }]
+    receipt.products = [createProduct()]
     showToast({
       title: t('toast.exportedTitle'),
       description: t('toast.exportedDescription'),
@@ -221,6 +328,81 @@ async function createPdf() {
       description: error instanceof Error ? error.message : t('toast.failedDescription'),
       type: 'error',
     })
+  }
+}
+
+// API mode: save first (the server assigns the number), then make the PDF, then reset like the
+// browser-only flow does.
+async function createPdfOnServer() {
+  const result = await serverFlow.saveAndExport()
+  if (!result) return
+
+  isDialogOpen.value = false
+  receipt.products = [createProduct()]
+  await numbering.advance({ number: result.entry.receiptNumber, queued: result.queued })
+
+  if (result.pdfFailed) {
+    showToast(
+      { type: 'error', title: t('toast.pdfAfterSaveFailedTitle'), description: t('toast.pdfAfterSaveFailedDescription') },
+      { duration: 6000 },
+    )
+  } else if (result.queued) {
+    showToast(
+      { type: 'info', title: t('toast.savedOfflineTitle'), description: t('toast.savedOfflineDescription') },
+      { duration: 6000 },
+    )
+  } else {
+    showToast({ title: t('toast.exportedTitle'), description: t('toast.exportedDescription'), type: 'success' })
+  }
+}
+
+function deleteHistoryEntry(id) {
+  if (API_ENABLED) {
+    serverFlow.deleteEntry(id)
+    return
+  }
+  deleteEntry(id)
+}
+
+function downloadHistoryPdf(entry) {
+  serverFlow?.downloadEntryPdf(entry)
+}
+
+async function copyHistoryImage(entry) {
+  if (!serverFlow) return
+  try {
+    const messages = COPY_RESULT_MESSAGES[await serverFlow.copyEntryImage(entry)]
+    if (messages) showToast({ title: t(messages.title), description: t(messages.description), type: 'success' })
+  } catch {
+    showToast({ title: t('toast.copyFailedTitle'), description: t('toast.copyFailedDescription'), type: 'error' })
+  }
+}
+
+function searchHistory(term) {
+  receiptHistory.setSearch?.(term).catch(() => {})
+}
+
+function loadMoreHistory() {
+  receiptHistory.loadMore?.().catch(() => {
+    showToast({ type: 'error', title: t('history.loadFailed') })
+  })
+}
+
+// Sends receipts saved on this device while offline (also retries ones the server refused).
+async function syncPendingReceipts() {
+  if (!API_ENABLED || isSyncing.value) return
+  isSyncing.value = true
+  try {
+    const synced = await receiptHistory.syncOutbox({ includeFailed: true })
+    if (synced > 0) {
+      showToast({ type: 'success', title: t('sync.syncedTitle'), description: t('sync.syncedDescription', synced) })
+    } else if (pendingCount.value > 0) {
+      showToast({ type: 'info', title: t('sync.notYetTitle'), description: t('sync.notYetDescription') })
+    }
+  } catch {
+    showToast({ type: 'info', title: t('sync.notYetTitle'), description: t('sync.notYetDescription') })
+  } finally {
+    isSyncing.value = false
   }
 }
 
@@ -249,7 +431,7 @@ function handleCustomHeight(event) {
           </div>
         </div>
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <Button variant="outline" size="icon" :aria-label="t('businessInfo.title')" @click="isBusinessInfoOpen = true">
+          <Button variant="outline" size="icon" :aria-label="t('businessInfo.title')" @click="openBusinessInfo()">
             <Settings class="h-4 w-4" aria-hidden="true" />
           </Button>
           <Button variant="outline" size="icon" :aria-label="settings.isDark ? 'Switch to light mode' : 'Switch to dark mode'" @click="settings.toggleDark()">
@@ -281,11 +463,16 @@ function handleCustomHeight(event) {
             :products="receipt.products"
             :errors="receipt.productErrors"
             :product-suggestions="productSuggestions"
+            :issued-on="receipt.issuedOn"
+            :auto-filled-ids="warrantyAutoFill.filledIds.value"
             @add-product="addProduct"
             @update-product="updateProduct"
             @remove-product="removeProduct"
             @reset-product="resetProducts"
             @reorder-product="reorderProducts"
+            @apply-warranty="applyWarrantyToAll"
+            @name-picked="warrantyAutoFill.pick"
+            @name-blur="warrantyAutoFill.settle"
           />
         </Card>
 
@@ -363,6 +550,19 @@ function handleCustomHeight(event) {
             <span class="rounded-md bg-[#fff8ed] px-3 py-1 text-sm font-medium text-[#854836] dark:bg-[#2a1f15]">{{ t('app.draftSaved') }}</span>
           </div>
 
+          <button
+            v-if="pendingCount > 0"
+            type="button"
+            class="mt-4 flex w-full items-center gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2.5 text-left text-sm font-medium text-orange-900 transition-colors hover:bg-orange-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB22C] disabled:opacity-60 dark:border-orange-900/60 dark:bg-orange-900/20 dark:text-orange-200"
+            :disabled="isSyncing"
+            @click="syncPendingReceipts"
+          >
+            <Loader2 v-if="isSyncing" class="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+            <CloudUpload v-else class="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span class="min-w-0 flex-1">{{ t('sync.pending', pendingCount) }}</span>
+            <span class="shrink-0 underline underline-offset-2">{{ t('sync.now') }}</span>
+          </button>
+
           <Separator class="my-5" />
 
           <div class="space-y-3 text-sm">
@@ -400,6 +600,27 @@ function handleCustomHeight(event) {
                 <dt>{{ t('summary.totalUnits') }}</dt>
                 <dd class="font-medium text-black dark:text-[#f7f7f7]">{{ receipt.totalQuantity }}</dd>
               </div>
+              <div v-if="receipt.warrantyCount" class="flex justify-between gap-4">
+                <dt>{{ t('summary.warranty') }}</dt>
+                <dd class="font-medium text-black dark:text-[#f7f7f7]">{{ t('summary.warrantyCount', { count: receipt.warrantyCount, total: receipt.products.length }) }}</dd>
+              </div>
+              <!-- Whether the shop's warranty conditions print, with a way to add them. -->
+              <div v-if="receipt.warrantyCount" class="flex items-center justify-between gap-4">
+                <dt>{{ t('summary.warrantyTerms') }}</dt>
+                <dd v-if="businessInfo.warrantyTerms.trim()" class="font-medium text-black dark:text-[#f7f7f7]">{{ t('summary.warrantyTermsPrinted') }}</dd>
+                <!-- The weight sits here: style.css resets a button's font (see the Tailwind layer note). -->
+                <dd v-else-if="canEditShop" class="font-semibold">
+                  <button
+                    type="button"
+                    class="rounded text-[#854836] underline decoration-[#ffb22c] decoration-2 underline-offset-4 outline-none hover:text-black focus-visible:ring-2 focus-visible:ring-[#ffb22c] dark:text-[#f0c27a] dark:hover:text-white"
+                    :aria-label="t('summary.warrantyTermsAddLabel')"
+                    @click="openBusinessInfo('warrantyTerms')"
+                  >
+                    {{ t('summary.warrantyTermsAdd') }}
+                  </button>
+                </dd>
+                <dd v-else class="font-medium text-black dark:text-[#f7f7f7]">{{ t('summary.warrantyTermsNone') }}</dd>
+              </div>
             </dl>
           </div>
 
@@ -434,6 +655,8 @@ function handleCustomHeight(event) {
           :totals="receipt.totals"
           :receipt-number="receipt.receiptNumber"
           :receipt-date="receipt.receiptDate"
+          :issued-on="receipt.issuedOn"
+          :warranty-terms="businessInfo.warrantyTerms"
           :receipt-width="settings.receiptWidthPx"
         />
         <ReceiptPreviewElderly
@@ -443,8 +666,40 @@ function handleCustomHeight(event) {
           :totals="receipt.totals"
           :receipt-number="receipt.receiptNumber"
           :receipt-date="receipt.receiptDateElderly"
+          :issued-on="receipt.issuedOn"
+          :warranty-terms="businessInfo.warrantyTerms"
           :receipt-width="settings.receiptWidthPx"
         />
+      </div>
+    </div>
+
+    <!-- API mode: a past receipt is rendered here to download its PDF or copy it again. -->
+    <div v-if="API_ENABLED" class="pointer-events-none fixed left-[-10000px] top-0" aria-hidden="true">
+      <div ref="entryElement">
+        <template v-if="renderEntry">
+          <ReceiptPreview
+            v-if="renderEntry.templateType !== 'elderly'"
+            :products="renderEntry.products"
+            :customer-info="renderEntry.customerInfo"
+            :totals="renderEntry.totals"
+            :receipt-number="renderEntry.receiptNumber"
+            :receipt-date="renderEntry.receiptDate"
+            :issued-on="renderEntry.issuedOn || ''"
+            :warranty-terms="renderEntry.warrantyTerms || ''"
+            :receipt-width="settings.receiptWidthPx"
+          />
+          <ReceiptPreviewElderly
+            v-else
+            :products="renderEntry.products"
+            :customer-info="renderEntry.customerInfo"
+            :totals="renderEntry.totals"
+            :receipt-number="renderEntry.receiptNumber"
+            :receipt-date="renderEntry.receiptDateElderly || renderEntry.receiptDate"
+            :issued-on="renderEntry.issuedOn || ''"
+            :warranty-terms="renderEntry.warrantyTerms || ''"
+            :receipt-width="settings.receiptWidthPx"
+          />
+        </template>
       </div>
     </div>
 
@@ -460,13 +715,19 @@ function handleCustomHeight(event) {
       @copy-image="copyReceiptImage"
     />
 
-    <BusinessInfoDialog v-model:open="isBusinessInfoOpen" />
+    <BusinessInfoDialog v-model:open="isBusinessInfoOpen" :focus="businessInfoFocus" />
 
     <ReceiptHistoryPanel
       v-model:open="isHistoryOpen"
       :history="history"
+      v-bind="historyPanelProps"
       @duplicate="duplicateReceipt"
-      @delete="deleteEntry"
+      @delete="deleteHistoryEntry"
+      @search="searchHistory"
+      @load-more="loadMoreHistory"
+      @download-pdf="downloadHistoryPdf"
+      @copy-image="copyHistoryImage"
+      @retry-sync="syncPendingReceipts"
     />
 
     <Teleport to="body">
@@ -499,6 +760,8 @@ function handleCustomHeight(event) {
                 :totals="receipt.totals"
                 :receipt-number="receipt.receiptNumber"
                 :receipt-date="receipt.receiptDate"
+                :issued-on="receipt.issuedOn"
+                :warranty-terms="businessInfo.warrantyTerms"
                 :receipt-width="settings.receiptWidthPx"
               />
               <ReceiptPreviewElderly
@@ -508,6 +771,8 @@ function handleCustomHeight(event) {
                 :totals="receipt.totals"
                 :receipt-number="receipt.receiptNumber"
                 :receipt-date="receipt.receiptDateElderly"
+                :issued-on="receipt.issuedOn"
+                :warranty-terms="businessInfo.warrantyTerms"
                 :receipt-width="settings.receiptWidthPx"
               />
             </div>
@@ -516,6 +781,6 @@ function handleCustomHeight(event) {
       </div>
     </Teleport>
 
-    <Toast :toast="toast" />
+    <Toast :toast="toast" @dismiss="toast = null" />
   </main>
 </template>

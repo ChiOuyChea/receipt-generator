@@ -4,6 +4,8 @@ import { useI18n } from 'vue-i18n'
 import ReceiptHeader from './ReceiptHeader.vue'
 import ReceiptFooter from './ReceiptFooter.vue'
 import { formatCurrency } from '../../lib/utils'
+import { hasWarranty, warrantyPrintedText } from '../../lib/warranty'
+import { WARRANTY_ICON_URL } from './warrantyIcon'
 
 const { t } = useI18n()
 
@@ -32,7 +34,24 @@ const props = defineProps({
     type: Number,
     default: 794,
   },
+  // The receipt date (ISO): warranty end dates count from it.
+  issuedOn: {
+    type: String,
+    default: '',
+  },
+  // The shop's warranty conditions, printed when a product has a warranty.
+  warrantyTerms: {
+    type: String,
+    default: '',
+  },
 })
+
+// "Warranty 6 months · until Jun 13, 2027" per product id ('' without a warranty).
+const warrantyLines = computed(() =>
+  Object.fromEntries(props.products.map((product) => [product.id, warrantyPrintedText(t, product.warranty, props.issuedOn, 'standard')])),
+)
+
+const printedWarrantyTerms = computed(() => (props.products.some(hasWarranty) ? props.warrantyTerms.trim() : ''))
 
 const deliveryServiceName = computed(() => {
   const service = props.customerInfo.deliveryService
@@ -94,7 +113,8 @@ const deliveryServiceName = computed(() => {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="product in products" :key="product.id">
+          <template v-for="product in products" :key="product.id">
+          <tr :class="{ 'pdf-row-with-warranty': warrantyLines[product.id] }">
             <td class="pdf-product-name">{{ product.name }}</td>
             <td class="pdf-align-right pdf-table-copy">{{ product.quantity }}</td>
             <td class="pdf-align-right pdf-table-copy">{{ formatCurrency(product.unitPrice) }}</td>
@@ -102,6 +122,11 @@ const deliveryServiceName = computed(() => {
               {{ formatCurrency(Number(product.quantity) * Number(product.unitPrice)) }}
             </td>
           </tr>
+          <!-- Its own row across the table, so it stays on one line where the name column is narrow. -->
+          <tr v-if="warrantyLines[product.id]" class="pdf-warranty-row">
+            <td colspan="4"><span class="pdf-warranty"><img class="pdf-warranty-icon" :src="WARRANTY_ICON_URL" alt="" width="13" height="13" />{{ warrantyLines[product.id] }}</span></td>
+          </tr>
+          </template>
         </tbody>
       </table>
     </section>
@@ -125,7 +150,7 @@ const deliveryServiceName = computed(() => {
       </div>
     </section>
 
-    <ReceiptFooter :notes="customerInfo.notes" />
+    <ReceiptFooter :notes="customerInfo.notes" :warranty-terms="printedWarrantyTerms" />
   </article>
 </template>
 
@@ -269,6 +294,35 @@ const deliveryServiceName = computed(() => {
 
 .pdf-table-copy {
   color: #334155;
+}
+
+/* A product with a warranty: its warranty line is the next row, 4px below the name, and the two
+   rows share one bottom border. */
+.pdf-table .pdf-row-with-warranty td {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.pdf-table .pdf-warranty-row td {
+  padding-top: 4px;
+}
+
+.pdf-warranty {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: #854836;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+/* Centred on the first line: (12px × 1.4 − 13px) / 2. */
+.pdf-warranty-icon {
+  flex-shrink: 0;
+  width: 13px;
+  height: 13px;
+  margin-top: 1.9px;
 }
 
 .pdf-line-total {
