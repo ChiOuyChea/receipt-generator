@@ -5,6 +5,7 @@ import { Clock3 } from 'lucide-vue-next'
 import Card from '../../components/ui/Card.vue'
 import Progress from '../../components/ui/Progress.vue'
 import { paymentsToConfirm } from './paymentModel'
+import { isBuyerCancelled } from '../agreements/agreementModel'
 import { formatCents } from '../../lib/money'
 import { formatRelativeDay } from '../../lib/time'
 import { usePaymentsStore } from '../../stores/paymentsStore'
@@ -36,6 +37,8 @@ onMounted(() =>
   }),
 )
 
+// Buyer cancels: what was left is no longer owed.
+const notOwed = computed(() => isBuyerCancelled(props.agreement))
 const isPaid = computed(() => props.agreement.status === 'paid' || (props.agreement.remainingCents === 0 && props.agreement.totalPriceCents > 0))
 const note = computed(() => {
   const a = props.agreement
@@ -58,7 +61,8 @@ const note = computed(() => {
       </div>
       <div class="text-right">
         <p class="text-xs text-[#a0856e] dark:text-[#7a6050]">{{ t('payments.balance.remaining') }}</p>
-        <p class="mt-0.5 text-xl font-bold tabular-nums text-[#854836] dark:text-[#FFB22C] sm:text-2xl">{{ formatCents(agreement.remainingCents) }}</p>
+        <p v-if="notOwed" class="mt-0.5 text-lg font-semibold text-[#6b5a50] dark:text-[#b09080] sm:text-xl" data-not-owed>{{ t('payments.balance.notOwed') }}</p>
+        <p v-else class="mt-0.5 text-xl font-bold tabular-nums text-[#854836] dark:text-[#FFB22C] sm:text-2xl">{{ formatCents(agreement.remainingCents) }}</p>
       </div>
     </div>
     <Progress

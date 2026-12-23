@@ -1,8 +1,22 @@
+import { fromApiLetter } from './lifecycle/cancellationLetter'
+
 // The agreement in the app (camelCase) and the rules the editor checks live. The server checks
 // the same rules again when approving (plan §3.2).
 
 export const STATUSES = ['draft', 'active', 'paid', 'terminated', 'refunded', 'cancelled', 'swapped']
 export const CLOSED_STATUSES = ['terminated', 'refunded', 'cancelled', 'swapped']
+
+// Buyer cancels: closed as Cancelled at the buyer's request, keeping what was paid. The buyer has
+// the cancellation letter, so only the owner may reopen it.
+export function isBuyerCancelled(agreement) {
+  return agreement?.status === 'cancelled' && agreement?.closeReason === 'buyer_request'
+}
+
+// The receipt made for it at hand-over, unless that order was cancelled: then a new one may be made,
+// which takes its place.
+export function hasReceipt(agreement) {
+  return Boolean(agreement?.receipt) && agreement.receipt.status !== 'cancelled'
+}
 
 // Printed fields, in document order; all are needed to approve.
 export const REQUIRED_FIELDS = ['title', 'model', 'totalPrice', 'buyerName', 'buyerPhone', 'sellerName', 'sellerPhone', 'deliveryDays']
@@ -79,6 +93,8 @@ export function fromApiAgreement(data) {
     closeNote: data.close_note ?? '',
     refundAmountCents: data.refund_amount_cents ?? null,
     refundMethod: data.refund_method ?? null,
+    // Buyer cancels: the letter's frozen values, who recorded it and when (null otherwise).
+    buyerCancellation: fromApiLetter(data.buyer_cancellation),
     receipt: data.receipt ?? null,
     // Clause 5 model swap (Phase 6): { id, number } of the other agreement.
     swappedFrom: data.swapped_from ?? null,

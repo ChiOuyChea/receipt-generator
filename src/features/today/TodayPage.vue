@@ -22,6 +22,7 @@ import { useDocumentShop } from '../agreements/useDocumentShop'
 import { errorMessage } from '../../api/errors'
 import { showToast } from '../../composables/useToast'
 import { formatCents } from '../../lib/money'
+import { isCancelled } from '../../lib/orders'
 import { localIsoDate } from '../../lib/receiptNumber'
 import { formatClock, formatDayLabel } from '../../lib/time'
 import { useAgreementsStore } from '../../stores/agreementsStore'
@@ -129,7 +130,7 @@ const tabs = computed(() => {
   return [
     { value: 'payments', label: t('today.tabs.payments'), count: d.payments.length },
     ...(d.followUp ? [{ value: 'follow-up', label: t('today.tabs.followUp'), count: d.followUp.lateCount + d.followUp.dueSoonCount }] : []),
-    { value: 'receipts', label: t('today.tabs.receipts'), count: d.receipts.length },
+    { value: 'receipts', label: t('today.tabs.receipts'), count: d.receipts.filter((entry) => !isCancelled(entry)).length },
     { value: 'activity', label: t('today.tabs.activity'), count: d.events.length },
   ]
 })

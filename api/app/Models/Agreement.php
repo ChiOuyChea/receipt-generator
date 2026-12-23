@@ -12,7 +12,9 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Spatie\Activitylog\Models\Activity;
 
 class Agreement extends Model
 {
@@ -31,6 +33,9 @@ class Agreement extends Model
     ];
 
     public const PHONE_PATTERN = '/^[0-9+\-\s]{8,20}$/';
+
+    /** close_reason of a cancellation the buyer asked for, which comes with the cancellation letter. */
+    public const BUYER_REQUEST = 'buyer_request';
 
     protected $fillable = self::CONTENT_FIELDS;
 
@@ -117,6 +122,23 @@ class Agreement extends Model
     public function swappedTo(): BelongsTo
     {
         return $this->belongsTo(Agreement::class, 'swapped_to_id')->withTrashed();
+    }
+
+    /**
+     * The activity entry of the latest "buyer cancels": it holds the letter's frozen values.
+     *
+     * @return MorphOne<Activity, $this>
+     */
+    public function buyerCancellation(): MorphOne
+    {
+        return $this->morphOne(Activity::class, 'subject')
+            ->ofMany(['id' => 'max'], fn ($query) => $query->where('event', 'buyer_cancelled'));
+    }
+
+    /** Cancelled at the buyer's request (with a letter), as opposed to a draft or unpaid cancel. */
+    public function isBuyerCancelled(): bool
+    {
+        return $this->status === AgreementStatus::Cancelled && $this->close_reason === self::BUYER_REQUEST;
     }
 
     /** @return HasMany<AgreementPayment, $this> */

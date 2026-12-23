@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AxiosError } from 'axios'
 
 const receiptsApi = vi.hoisted(() => ({
-  list: vi.fn(),
   create: vi.fn(),
+  setStatus: vi.fn(),
   remove: vi.fn(),
   restore: vi.fn(),
   nextNumber: vi.fn(),
@@ -76,7 +76,7 @@ beforeEach(() => {
 })
 
 describe('API receipt history', () => {
-  it('saves a receipt and adds it to the history with the server number', async () => {
+  it('saves a receipt with the server number and suggests its products', async () => {
     const history = await freshHistory()
     receiptsApi.create.mockImplementation(async (payload) => apiReceipt(payload.id, 'ChiOuy-20261208-3'))
 
@@ -87,7 +87,7 @@ describe('API receipt history', () => {
     const payload = receiptsApi.create.mock.calls[0][0]
     expect(payload.id).toMatch(/^[0-9a-f-]{36}$/)
     expect(payload).not.toHaveProperty('client_number')
-    expect(history.history.value.map((e) => e.receiptNumber)).toEqual(['ChiOuy-20261208-3'])
+    expect(history.pendingOrders.value).toEqual([])
     expect(history.getUniqueProductNames()).toEqual(['Case'])
   })
 
@@ -106,6 +106,20 @@ describe('API receipt history', () => {
     expect(receiptsApi.create.mock.calls[2][0]).not.toHaveProperty('agreement_id')
   })
 
+  it('sends a pickup without the address and fee typed before it was chosen', async () => {
+    const { createReceipt } = await freshHistory()
+    receiptsApi.create.mockResolvedValue(apiReceipt('x', 'N-1'))
+    await createReceipt({ ...draft, customerInfo: { ...draft.customerInfo, deliveryService: 'pickup' } })
+    expect(receiptsApi.create.mock.calls[0][0]).toMatchObject({ delivery_service: 'pickup', delivery_address: '', delivery_fee: 0 })
+  })
+
+  it("changes an order's status", async () => {
+    const { setStatus } = await freshHistory()
+    receiptsApi.setStatus.mockResolvedValue(apiReceipt('x', 'N-1', undefined, { status: 'completed', status_changed_by: { id: 1, name: 'Chi' } }))
+    expect(await setStatus('x', 'completed')).toMatchObject({ status: 'completed', statusChangedBy: 'Chi' })
+    expect(receiptsApi.setStatus).toHaveBeenCalledWith('x', 'completed')
+  })
+
   it('keeps a receipt on this device when offline, with the number shown', async () => {
     const history = await freshHistory()
     receiptsApi.create.mockRejectedValue(networkError())
@@ -115,7 +129,7 @@ describe('API receipt history', () => {
     expect(queued).toBe(true)
     expect(entry.receiptNumber).toBe('ChiOuy-20261208-2')
     expect(history.pendingCount.value).toBe(1)
-    expect(history.history.value[0]).toMatchObject({ receiptNumber: 'ChiOuy-20261208-2', syncStatus: 'pending' })
+    expect(history.pendingOrders.value[0]).toMatchObject({ receiptNumber: 'ChiOuy-20261208-2', syncStatus: 'pending' })
 
     const stored = JSON.parse(localStorage.getItem(OUTBOX_KEY))
     expect(stored).toHaveLength(1)
@@ -158,7 +172,7 @@ describe('API receipt history', () => {
     expect(receiptsApi.create.mock.calls.map(([payload]) => payload.client_number)).toEqual(['ChiOuy-20261208-2', 'ChiOuy-20261208-3'])
     expect(history.pendingCount.value).toBe(0)
     expect(localStorage.getItem(OUTBOX_KEY)).toBeNull()
-    expect(history.history.value.every((e) => !e.syncStatus)).toBe(true)
+    expect(history.pendingOrders.value).toEqual([])
   })
 
   it('stops syncing at a connection problem and keeps the rest', async () => {
@@ -180,7 +194,7 @@ describe('API receipt history', () => {
     receiptsApi.create.mockRejectedValue(httpError(422, 'The phone number field is required.'))
     await history.syncOutbox()
 
-    expect(history.history.value[0]).toMatchObject({ syncStatus: 'failed', syncError: 'The phone number field is required.' })
+    expect(history.pendingOrders.value[0]).toMatchObject({ syncStatus: 'failed', syncError: 'The phone number field is required.' })
 
     receiptsApi.create.mockClear()
     await history.syncOutbox()
@@ -190,46 +204,16 @@ describe('API receipt history', () => {
     expect(receiptsApi.create).toHaveBeenCalledTimes(1)
   })
 
-  it('loads pages, searches, and ignores stale responses', async () => {
+  it('deletes and restores on the server, and says when it refuses', async () => {
     const history = await freshHistory()
-    receiptsApi.list.mockResolvedValueOnce({ items: [apiReceipt('a', 'A'), apiReceipt('b', 'B')], nextCursor: 'c2' })
-    await history.refresh()
-    expect(history.hasMore.value).toBe(true)
-
-    receiptsApi.list.mockResolvedValueOnce({ items: [apiReceipt('c', 'C'), apiReceipt('b', 'B')], nextCursor: null })
-    await history.loadMore()
-    expect(receiptsApi.list).toHaveBeenLastCalledWith({ search: '', cursor: 'c2' })
-    expect(history.history.value.map((e) => e.id)).toEqual(['a', 'b', 'c'])
-    expect(history.hasMore.value).toBe(false)
-
-    let finishSlow
-    receiptsApi.list.mockImplementationOnce(() => new Promise((resolve) => (finishSlow = resolve)))
-    const slow = history.setSearch('old')
-    receiptsApi.list.mockResolvedValueOnce({ items: [apiReceipt('s', 'Sokha')], nextCursor: null })
-    await history.setSearch(' sokha ')
-    finishSlow({ items: [apiReceipt('x', 'Stale')], nextCursor: null })
-    await slow
-
-    expect(receiptsApi.list).toHaveBeenLastCalledWith({ search: 'sokha' })
-    expect(history.history.value.map((e) => e.id)).toEqual(['s'])
-  })
-
-  it('deletes optimistically and puts the receipt back if the server refuses', async () => {
-    const history = await freshHistory()
-    receiptsApi.list.mockResolvedValue({ items: [apiReceipt('a', 'A')], nextCursor: null })
-    await history.refresh()
-
     receiptsApi.remove.mockRejectedValueOnce(httpError(403))
     await expect(history.removeEntry('a')).rejects.toBeTruthy()
-    expect(history.history.value.map((e) => e.id)).toEqual(['a'])
 
     receiptsApi.remove.mockResolvedValueOnce({})
     expect(await history.removeEntry('a')).toEqual({ pending: false })
-    expect(history.history.value).toEqual([])
 
     receiptsApi.restore.mockResolvedValueOnce(apiReceipt('a', 'A'))
-    await history.restoreEntry('a')
-    expect(history.history.value.map((e) => e.id)).toEqual(['a'])
+    expect(await history.restoreEntry('a')).toMatchObject({ id: 'a', receiptNumber: 'A' })
   })
 
   it('discards a queued receipt without calling the server', async () => {
@@ -256,7 +240,7 @@ describe('API receipt history', () => {
     localStorage.setItem(OUTBOX_KEY, JSON.stringify([{ payload: { id: 'q1' }, entry: { id: 'q1', receiptNumber: 'Q-1', products: [] }, queuedAt: '' }]))
     const history = await freshHistory()
     expect(history.pendingCount.value).toBe(1)
-    expect(history.history.value[0].receiptNumber).toBe('Q-1')
+    expect(history.pendingOrders.value[0].receiptNumber).toBe('Q-1')
   })
 })
 

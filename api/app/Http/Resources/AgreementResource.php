@@ -7,6 +7,7 @@ use App\Enums\AgreementStatus;
 use App\Enums\Permission;
 use App\Models\Agreement;
 use App\Support\AgreementLifecycle;
+use App\Support\CancellationLetter;
 use App\Support\PaymentPayload;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -24,6 +25,8 @@ class AgreementResource extends JsonResource
         $lifecycle = AgreementLifecycle::for($this->resource);
         $status = $this->status;
         $paidSomething = $this->totalPaidCents() > 0;
+        // A buyer-cancelled agreement: its letter told the buyer it's final, so only the owner reopens.
+        $mayReopen = ! $this->isBuyerCancelled() || ($user?->hasPermission(Permission::ReopenBuyerCancelled) ?? false);
 
         return [
             'id' => $this->id,
@@ -64,11 +67,13 @@ class AgreementResource extends JsonResource
             'close_note' => $this->close_note ?? '',
             'refund_amount_cents' => $this->refund_amount_cents,
             'refund_method' => $this->refund_method,
+            // Buyer cancels: the letter's frozen values, who recorded it and when (null otherwise).
+            'buyer_cancellation' => CancellationLetter::present($this->resource),
             // Buyer link (Phase 6): the token only while the link is on.
             'share_token' => $this->share_enabled ? $this->share_token : null,
             'swapped_from' => $this->link('swappedFrom'),
             'swapped_to' => $this->link('swappedTo'),
-            'receipt' => $this->relationLoaded('receipt') && $this->receipt ? ['id' => $this->receipt->id, 'number' => $this->receipt->receipt_number] : null,
+            'receipt' => $this->relationLoaded('receipt') && $this->receipt ? ['id' => $this->receipt->id, 'number' => $this->receipt->receipt_number, 'status' => $this->receipt->status] : null,
             ...$lifecycle,
             'created_by' => $this->person('creator'),
             'updated_by' => $this->person('editor'),
@@ -92,7 +97,8 @@ class AgreementResource extends JsonResource
                 'terminate' => ! $trashed && $status === AgreementStatus::Active,
                 'refund' => ! $trashed && in_array($status, [AgreementStatus::Active, AgreementStatus::Paid], true) && ! $this->handed_over_on && $paidSomething,
                 'cancel' => ! $trashed && ($status === AgreementStatus::Draft || ($status === AgreementStatus::Active && $this->paymentCount() === 0)),
-                'reopen' => ! $trashed && $status->isClosed() && $status !== AgreementStatus::Swapped,
+                'buyer_cancel' => ! $trashed && $status === AgreementStatus::Active && $this->paymentCount() > 0,
+                'reopen' => ! $trashed && $status->isClosed() && $status !== AgreementStatus::Swapped && $mayReopen,
                 'share' => ! $trashed && $status !== AgreementStatus::Draft,
                 'swap' => ! $trashed && in_array($status, [AgreementStatus::Active, AgreementStatus::Paid], true) && ! $this->handed_over_on,
                 'hand_over' => ! $trashed && $status === AgreementStatus::Paid && ! $this->handed_over_on,

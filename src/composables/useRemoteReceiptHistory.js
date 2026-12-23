@@ -1,4 +1,4 @@
-import { computed, readonly, shallowRef } from 'vue'
+import { computed, shallowRef } from 'vue'
 import { isNetworkError } from '../api/errors'
 import { draftToEntry, fromApiReceipt, toApiReceipt } from '../api/adapters/receiptMapping'
 import { agreementIdForReceipt, clearAgreementLink } from '../lib/agreementLink'
@@ -6,24 +6,18 @@ import { receiptOutbox } from '../api/receiptOutbox'
 import { localIsoDate } from '../lib/receiptNumber'
 import { latestWarrantiesByName, normalizeWarranty, productNameKey } from '../lib/warranty'
 
-// Receipt history from the API (API mode). Keeps the browser-only interface
-// (history, addEntry, getEntry, deleteEntry, getUniqueProductNames) and adds search, paging,
-// the offline outbox and restore. State is shared by every caller, like the local history.
+// Saving receipts with the API on: create, delete, restore and change status, the offline outbox,
+// and the names and warranties of past sales. The orders themselves are read page by page
+// (features/orders/useOrders.js). State is shared by every caller, like the local history.
 
 const loadApi = () => import('../api/endpoints').then((module) => module.receiptsApi)
 
-const serverEntries = shallowRef([])
 const outbox = shallowRef(receiptOutbox.load())
 const serverProductNames = shallowRef([])
 // The warranty on the latest sale of each name (from the server, only names that had one), and
 // receipts saved from this tab since the names were fetched ({ at, products }, newest first).
 const serverWarranties = shallowRef({})
 const recentSales = shallowRef([])
-const status = shallowRef('idle') // idle | loading | ready | error
-const nextCursor = shallowRef(null)
-const isLoadingMore = shallowRef(false)
-const search = shallowRef('')
-let listRequest = 0
 let syncing = null
 let autoSyncStarted = false
 
@@ -34,30 +28,9 @@ function setOutbox(items) {
   receiptOutbox.save(items)
 }
 
-function matchesSearch(entry) {
-  const term = search.value.toLowerCase()
-  if (!term) return true
-  return [entry.receiptNumber, entry.customerInfo?.customerName, entry.customerInfo?.phoneNumber].some((value) =>
-    (value ?? '').toLowerCase().includes(term),
-  )
-}
-
-// Receipts waiting on this device come first, flagged for the history panel.
-const pendingEntries = computed(() =>
-  outbox.value
-    .filter((item) => matchesSearch(item.entry))
-    .map((item) => ({ ...item.entry, syncStatus: item.error ? 'failed' : 'pending', syncError: item.error ?? '' })),
-)
-
-const history = computed(() => [...pendingEntries.value, ...serverEntries.value])
+// Receipts waiting on this device, flagged (oldest first).
+const pendingOrders = computed(() => outbox.value.map((item) => ({ ...item.entry, syncStatus: item.error ? 'failed' : 'pending', syncError: item.error ?? '' })))
 const pendingCount = computed(() => outbox.value.length)
-const hasMore = computed(() => nextCursor.value !== null)
-
-function upsertServerEntry(entry) {
-  serverEntries.value = [...serverEntries.value.filter((existing) => existing.id !== entry.id), entry].sort(
-    (a, b) => time(b.createdAt) - time(a.createdAt),
-  )
-}
 
 function rememberProductNames(products) {
   const names = new Set(serverProductNames.value)
@@ -68,45 +41,9 @@ function rememberProductNames(products) {
   serverProductNames.value = [...names]
 }
 
-async function refresh() {
-  const request = ++listRequest
-  status.value = 'loading'
-  try {
-    const page = await (await loadApi()).list({ search: search.value })
-    if (request !== listRequest) return
-    serverEntries.value = page.items.map(fromApiReceipt)
-    nextCursor.value = page.nextCursor
-    status.value = 'ready'
-  } catch (error) {
-    if (request === listRequest) status.value = 'error'
-    throw error
-  }
-}
-
-async function loadMore() {
-  if (!nextCursor.value || isLoadingMore.value) return
-  const request = listRequest
-  isLoadingMore.value = true
-  try {
-    const page = await (await loadApi()).list({ search: search.value, cursor: nextCursor.value })
-    if (request !== listRequest) return
-    const known = new Set(serverEntries.value.map((entry) => entry.id))
-    serverEntries.value = [...serverEntries.value, ...page.items.map(fromApiReceipt).filter((entry) => !known.has(entry.id))]
-    nextCursor.value = page.nextCursor
-  } finally {
-    isLoadingMore.value = false
-  }
-}
-
-function setSearch(term) {
-  search.value = (term ?? '').trim()
-  return refresh()
-}
-
 /**
- * Saves a receipt from the receipt page before its PDF is made, so the PDF carries the number
- * the server assigns. Offline, it keeps the receipt on this device with the number already
- * shown, and it syncs later.
+ * Saves a receipt from the receipt page; the server assigns its number. Offline, it keeps the
+ * receipt on this device with the number already shown, and it syncs later.
  * Resolves to { entry, queued }. Rejects on a server refusal (e.g. validation).
  */
 async function createReceipt(draft) {
@@ -118,7 +55,6 @@ async function createReceipt(draft) {
 
   try {
     const entry = fromApiReceipt(await (await loadApi()).create(payload))
-    upsertServerEntry(entry)
     rememberProductNames(draft.products)
     recentSales.value = [{ at: Date.now(), products: draft.products }, ...recentSales.value]
     if (agreementId) clearAgreementLink()
@@ -126,7 +62,7 @@ async function createReceipt(draft) {
   } catch (error) {
     if (!isNetworkError(error)) throw error
 
-    const entry = draftToEntry(id, draft)
+    const entry = draftToEntry(id, draft, { handedOver: Boolean(agreementId) })
     setOutbox([
       ...outbox.value,
       // The date printed on it: its warranty end dates count from there.
@@ -152,12 +88,11 @@ function syncOutbox({ includeFailed = false } = {}) {
     for (const item of outbox.value.slice()) {
       if (item.error && !includeFailed) continue
       try {
-        const entry = fromApiReceipt(await api.create(item.payload))
+        await api.create(item.payload)
         // Leaving the outbox, it stays a recent sale: auto-fill and suggestions keep its products.
         rememberProductNames(item.entry.products)
         recentSales.value = [{ at: time(item.entry.createdAt), products: item.entry.products }, ...recentSales.value]
         setOutbox(outbox.value.filter((queued) => queued.entry.id !== item.entry.id))
-        upsertServerEntry(entry)
         synced += 1
       } catch (error) {
         const httpStatus = error.response?.status
@@ -196,21 +131,17 @@ async function removeEntry(id) {
     return { pending: true }
   }
 
-  const previous = serverEntries.value
-  serverEntries.value = previous.filter((entry) => entry.id !== id)
-  try {
-    await (await loadApi()).remove(id)
-    return { pending: false }
-  } catch (error) {
-    serverEntries.value = previous
-    throw error
-  }
+  await (await loadApi()).remove(id)
+  return { pending: false }
+}
+
+// An order's status (open, completed, cancelled). Resolves to the order as it is now.
+async function setStatus(id, status) {
+  return fromApiReceipt(await (await loadApi()).setStatus(id, status))
 }
 
 async function restoreEntry(id) {
-  const entry = fromApiReceipt(await (await loadApi()).restore(id))
-  upsertServerEntry(entry)
-  return entry
+  return fromApiReceipt(await (await loadApi()).restore(id))
 }
 
 async function refreshProductNames() {
@@ -250,31 +181,19 @@ function getUniqueProductNames() {
   return [...names].sort()
 }
 
-function getEntry(id) {
-  return history.value.find((entry) => entry.id === id)
-}
-
 export function useRemoteReceiptHistory() {
   return {
-    // Same interface as the browser-only history.
-    history,
-    addEntry: createReceipt,
-    getEntry,
+    // As the browser-only history names them.
     deleteEntry: removeEntry,
     getUniqueProductNames,
     lastWarranties,
     // API mode extras.
-    status: readonly(status),
-    search: readonly(search),
-    hasMore,
-    isLoadingMore: readonly(isLoadingMore),
     pendingCount,
-    refresh,
-    loadMore,
-    setSearch,
+    pendingOrders,
     createReceipt,
     removeEntry,
     restoreEntry,
+    setStatus,
     syncOutbox,
     startAutoSync,
     refreshProductNames,

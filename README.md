@@ -10,7 +10,8 @@ A professional receipt builder and PDF export tool built with Vue 3. Manage prod
 - **Business Info Customization** — Set your own shop name, address, phone number, and logo
 - **PDF Export** — Generate multi-page PDFs at the selected paper size
 - **Copy as Image** — Copy the receipt to clipboard as a PNG (falls back to the share sheet or a download where copying images isn't supported)
-- **Receipt History** — Browse, duplicate, or delete previously created receipts
+- **Order Histories** — Search and filter saved orders, open one to copy its receipt or download the PDF, change its status, duplicate or delete it
+- **Self Pickup** — Orders collected at the shop need no delivery address
 - **Draft Auto-Save** — Work-in-progress is persisted to localStorage
 - **Dark Mode** — Toggle between light and dark themes
 - **Bilingual** — English and Khmer (vue-i18n)

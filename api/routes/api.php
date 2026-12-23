@@ -65,6 +65,8 @@ Route::prefix('v1')->group(function () {
         Route::get('receipts', [ReceiptController::class, 'index']);
         Route::post('receipts', [ReceiptController::class, 'store']);
         Route::get('receipts/{receipt}', [ReceiptController::class, 'show']);
+        // To deliver / ready for pickup, completed, cancelled: owner and staff alike.
+        Route::put('receipts/{receipt}/status', [ReceiptController::class, 'updateStatus']);
         Route::post('import/receipts', [ImportController::class, 'receipts']);
         Route::post('import/products', [ImportController::class, 'products']);
 
@@ -102,6 +104,7 @@ Route::prefix('v1')->group(function () {
         Route::post('agreements/{agreement}/terminate', [AgreementLifecycleController::class, 'terminate']);
         Route::post('agreements/{agreement}/refund', [AgreementLifecycleController::class, 'refund']);
         Route::post('agreements/{agreement}/cancel', [AgreementLifecycleController::class, 'cancel']);
+        Route::post('agreements/{agreement}/buyer-cancel', [AgreementLifecycleController::class, 'buyerCancel']);
         Route::post('agreements/{agreement}/reopen', [AgreementLifecycleController::class, 'reopen']);
         Route::post('agreements/{agreement}/swap', [AgreementLifecycleController::class, 'swap']);
         Route::post('agreements/{agreement}/upgrade-wording', [AgreementTemplateController::class, 'upgradeDraft']);

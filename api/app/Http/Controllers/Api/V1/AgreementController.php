@@ -29,7 +29,7 @@ use Spatie\Activitylog\Models\Activity;
 
 class AgreementController extends Controller
 {
-    public const RELATIONS = ['creator', 'approver', 'editor', 'handoverUser', 'receipt', 'swappedFrom', 'swappedTo'];
+    public const RELATIONS = ['creator', 'approver', 'editor', 'handoverUser', 'receipt', 'swappedFrom', 'swappedTo', 'buyerCancellation.causer'];
 
     /**
      * Filter by tab (all, draft, active, paid, closed), attention flag and search. Sorted by

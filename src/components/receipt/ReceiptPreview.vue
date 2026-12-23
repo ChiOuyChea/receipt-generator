@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ReceiptHeader from './ReceiptHeader.vue'
 import ReceiptFooter from './ReceiptFooter.vue'
+import { deliveryServiceName, isPickup } from '../../lib/orders'
 import { formatCurrency } from '../../lib/utils'
 import { hasWarranty, warrantyPrintedText } from '../../lib/warranty'
 import { WARRANTY_ICON_URL } from './warrantyIcon'
@@ -53,17 +54,9 @@ const warrantyLines = computed(() =>
 
 const printedWarrantyTerms = computed(() => (props.products.some(hasWarranty) ? props.warrantyTerms.trim() : ''))
 
-const deliveryServiceName = computed(() => {
-  const service = props.customerInfo.deliveryService
-  if (!service) return ''
-  if (service === 'other') return props.customerInfo.deliveryServiceCustom || ''
-  const map = {
-    vireakbutham: t('pdf.services.vireakbutham'),
-    jalat: t('pdf.services.jalat'),
-    d2d: t('pdf.services.d2d'),
-  }
-  return map[service] || ''
-})
+const deliveryService = computed(() => deliveryServiceName(t, props.customerInfo))
+// Collected at the shop: no address, and no phone line without a phone.
+const pickup = computed(() => isPickup(props.customerInfo))
 </script>
 
 <template>
@@ -76,13 +69,13 @@ const deliveryServiceName = computed(() => {
         <p class="pdf-customer-name">
           <span class="pdf-label">{{ t('dialog.customerName') }}:</span>
         </p>
-        <p class="pdf-copy">
+        <p v-if="!pickup || customerInfo.phoneNumber" class="pdf-copy">
           <span class="pdf-label">{{ t('dialog.phoneNumber') }}:</span>
         </p>
-        <p class="pdf-copy">
+        <p v-if="!pickup" class="pdf-copy">
           <span class="pdf-label">{{ t('dialog.deliveryAddress') }}:</span>
         </p>
-        <p v-if="deliveryServiceName" class="pdf-copy">
+        <p v-if="deliveryService" class="pdf-copy">
           <span class="pdf-label">{{ t('pdf.deliveryService') }}:</span>
         </p>
       </div>
@@ -90,14 +83,14 @@ const deliveryServiceName = computed(() => {
         <p class="pdf-customer-name">
           <span class="pdf-customer-info">{{ customerInfo.customerName || t('pdf.walkIn') }}</span>
         </p>
-        <p class="pdf-copy">
+        <p v-if="!pickup || customerInfo.phoneNumber" class="pdf-copy">
           <span class="pdf-customer-info">{{ customerInfo.phoneNumber }}</span>
         </p>
-        <p class="pdf-copy">
+        <p v-if="!pickup" class="pdf-copy">
           <span class="pdf-customer-info">{{ customerInfo.deliveryAddress }}</span>
         </p>
-        <p v-if="deliveryServiceName" class="pdf-copy">
-          <span class="pdf-customer-info">{{ deliveryServiceName }}</span>
+        <p v-if="deliveryService" class="pdf-copy">
+          <span class="pdf-customer-info">{{ deliveryService }}</span>
         </p>
       </div>
     </section>

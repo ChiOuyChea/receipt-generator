@@ -19,6 +19,12 @@ const apiReceiptsRoute = { path: '/receipts', name: 'receipts', component: Recei
 // switch.
 const productsRoute = { path: '/products', name: 'products', component: () => import('../features/products/ProductsPage.vue') }
 
+// Order Histories: every saved order, and an order's own page.
+const orderRoutes = [
+  { path: '/orders', name: 'orders', component: () => import('../features/orders/OrdersPage.vue') },
+  { path: '/orders/:id', name: 'order', component: () => import('../features/orders/OrderDetailPage.vue'), props: true },
+]
+
 // Unknown paths (old bookmarks, typos) land on the home screen instead of a blank screen.
 const fallbackRoute = { path: '/:pathMatch(.*)*', redirect: '/' }
 
@@ -105,8 +111,8 @@ const apiRoutes = [
 
 export function buildRoutes(apiEnabled = API_ENABLED) {
   return apiEnabled
-    ? [todayRoute, apiReceiptsRoute, productsRoute, ...apiRoutes, fallbackRoute]
-    : [receiptsRoute, productsRoute, fallbackRoute]
+    ? [todayRoute, apiReceiptsRoute, ...orderRoutes, productsRoute, ...apiRoutes, fallbackRoute]
+    : [receiptsRoute, ...orderRoutes, productsRoute, fallbackRoute]
 }
 
 // Kept for tests and existing imports: the routes of the current build.

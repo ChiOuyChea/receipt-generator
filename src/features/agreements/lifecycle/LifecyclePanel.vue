@@ -1,7 +1,8 @@
 <script setup>
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { AlarmClock, ArrowRight, Ban, CheckCircle2, Copy, MessageSquareReply, PackageCheck, ReceiptText, Repeat, RotateCcw, Send, ShieldX } from 'lucide-vue-next'
+import { AlarmClock, ArrowRight, Ban, CheckCircle2, Copy, MessageSquareReply, PackageCheck, Plus, ReceiptText, Repeat, RotateCcw, Send, ShieldX } from 'lucide-vue-next'
+import { hasReceipt, isBuyerCancelled } from '../agreementModel'
 import Button from '../../../components/ui/Button.vue'
 import { formatIsoDate } from '../../payments/paymentModel'
 import { formatCents } from '../../../lib/money'
@@ -82,8 +83,15 @@ const panel = computed(() => {
       icon: CheckCircle2,
       label: t('lifecycle.panel.handedOverLabel'),
       title: t('lifecycle.panel.handedOver', { date: date(a.handedOverOn), name: a.handedOverBy || '—' }),
-      text: a.receipt ? t('lifecycle.panel.receiptLinked', { number: a.receipt.number }) : t('lifecycle.panel.noReceipt'),
-      actions: a.receipt ? [] : [{ action: 'create-receipt', label: t('lifecycle.actions.createReceipt'), icon: ReceiptText, variant: 'default' }],
+      text: hasReceipt(a)
+        ? t('lifecycle.panel.receiptLinked', { number: a.receipt.number })
+        : a.receipt
+          ? t('lifecycle.panel.receiptCancelled', { number: a.receipt.number })
+          : t('lifecycle.panel.noReceipt'),
+      actions: [
+        ...(a.receipt ? [{ action: 'open-order', label: t('orders.saved.view'), icon: ReceiptText, variant: 'outline' }] : []),
+        ...(hasReceipt(a) ? [] : [{ action: 'create-receipt', label: t('lifecycle.actions.createReceipt'), icon: Plus, variant: 'default' }]),
+      ],
     }
   }
   if (a.status === 'swapped') {
@@ -98,6 +106,21 @@ const panel = computed(() => {
       title: t('lifecycle.panel.swappedTo', { number: a.swappedTo?.number ?? '—', date: date(a.closedOn) }),
       text: [t('lifecycle.panel.swappedText'), refund, a.closeNote].filter(Boolean).join(' · '),
       actions: a.swappedTo ? [{ action: 'open-swapped', label: t('lifecycle.actions.openAgreement', { number: a.swappedTo.number }), icon: ArrowRight, variant: 'outline' }] : [],
+    }
+  }
+  // Buyer cancels: the money kept, and the letter to send (again).
+  if (isBuyerCancelled(a)) {
+    const paid = a.buyerCancellation?.totalPaidCents ?? a.totalPaidCents
+    return {
+      tone: 'neutral',
+      icon: Ban,
+      label: t('lifecycle.panel.closedLabel'),
+      title: `${t('lifecycle.panel.closed.cancelled', { date: date(a.closedOn) })} · ${t('lifecycle.reasons.buyer_request')}`,
+      text: [t('lifecycle.panel.buyerCancelText', { paid: formatCents(paid) }), a.closeNote].filter(Boolean).join(' · '),
+      actions: [
+        ...(a.buyerCancellation ? [{ action: 'share-letter', label: t('lifecycle.actions.shareLetter'), icon: Send, variant: 'default' }] : []),
+        ...(a.can?.reopen ? [{ action: 'reopen', label: t('lifecycle.actions.reopen'), icon: RotateCcw, variant: 'outline' }] : []),
+      ],
     }
   }
   if (['terminated', 'refunded', 'cancelled'].includes(a.status)) {

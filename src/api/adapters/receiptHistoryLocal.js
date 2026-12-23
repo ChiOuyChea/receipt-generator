@@ -1,6 +1,6 @@
 // Local (browser-only) storage for receipt history: the behaviour the app has always had.
 // useReceiptHistory() talks to this adapter only, so an API-backed adapter can replace it
-// later (plan §4.2) without touching ReceiptPage or ReceiptHistoryPanel.
+// later (plan §4.2) without touching the screens.
 
 export const RECEIPT_HISTORY_KEY = 'receipt-pdf-history'
 export const RECEIPT_HISTORY_LIMIT = 50

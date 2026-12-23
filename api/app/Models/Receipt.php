@@ -22,6 +22,27 @@ class Receipt extends Model
 
     public const ORIGIN_LEGACY_IMPORT = 'legacy_import';
 
+    /** How the buyer gets the goods: collected at the shop, so no address or delivery fee. */
+    public const SERVICE_PICKUP = 'pickup';
+
+    // An order's status. An open one still has to reach the buyer: "To deliver", or "Ready for
+    // pickup" when the buyer collects it. A cancelled one stays listed but counts nowhere.
+    public const STATUS_OPEN = 'open';
+
+    public const STATUS_COMPLETED = 'completed';
+
+    public const STATUS_CANCELLED = 'cancelled';
+
+    public const STATUSES = [self::STATUS_OPEN, self::STATUS_COMPLETED, self::STATUS_CANCELLED];
+
+    /** The Order Histories tabs (`status` in GET /receipts): the open orders are split in two. */
+    public const STATUS_FILTERS = ['to_deliver', 'ready_for_pickup', 'completed', 'cancelled'];
+
+    /** @var array<string, mixed> */
+    protected $attributes = [
+        'status' => self::STATUS_COMPLETED,
+    ];
+
     protected $fillable = [
         'receipt_number',
         'issued_on',
@@ -59,6 +80,7 @@ class Receipt extends Model
             'subtotal_cents' => 'integer',
             'total_quantity' => 'decimal:3',
             'final_total_cents' => 'integer',
+            'status_changed_at' => 'datetime',
         ];
     }
 
@@ -74,8 +96,45 @@ class Receipt extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    /** @return BelongsTo<User, $this> */
+    public function statusChanger(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'status_changed_by');
+    }
+
+    public function isCancelled(): bool
+    {
+        return $this->status === self::STATUS_CANCELLED;
+    }
+
     /**
-     * Matches receipt number, customer name or phone ("contains", case-insensitive).
+     * Sales that count: every receipt but the cancelled orders.
+     *
+     * @param  Builder<Receipt>  $query
+     */
+    public function scopeCounted(Builder $query): void
+    {
+        $query->where('receipts.status', '<>', self::STATUS_CANCELLED);
+    }
+
+    /**
+     * One Order Histories tab (STATUS_FILTERS).
+     *
+     * @param  Builder<Receipt>  $query
+     */
+    public function scopeStatusFilter(Builder $query, string $filter): void
+    {
+        match ($filter) {
+            // A receipt may have no delivery service at all: it isn't a pickup.
+            'to_deliver' => $query->where('status', self::STATUS_OPEN)->whereRaw("coalesce(delivery_service, '') <> ?", [self::SERVICE_PICKUP]),
+            'ready_for_pickup' => $query->where('status', self::STATUS_OPEN)->where('delivery_service', self::SERVICE_PICKUP),
+            default => $query->where('status', $filter),
+        };
+    }
+
+    /**
+     * Matches receipt number, customer name or phone ("contains", case-insensitive). A
+     * term of digits also finds a phone typed with other spacing.
      *
      * @param  Builder<Receipt>  $query
      */
@@ -87,9 +146,11 @@ class Receipt extends Model
         }
 
         $like = '%'.addcslashes($term, '\\%_').'%';
+        $digits = preg_match('/^[0-9+\-\s]+$/', $term) ? (string) Agreement::normalizePhone($term) : '';
         $query->where(fn (Builder $q) => $q
             ->where('receipt_number', 'ilike', $like)
             ->orWhere('customer_name', 'ilike', $like)
-            ->orWhere('phone', 'ilike', $like));
+            ->orWhere('phone', 'ilike', $like)
+            ->when(strlen($digits) >= 3, fn (Builder $q) => $q->orWhere('phone_normalized', 'like', '%'.$digits.'%')));
     }
 }

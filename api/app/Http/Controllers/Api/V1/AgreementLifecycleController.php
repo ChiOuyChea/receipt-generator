@@ -67,6 +67,18 @@ class AgreementLifecycleController extends Controller
         return $this->present($this->change->cancel($request->user(), $agreement, $data['note'] ?? null));
     }
 
+    /** The buyer asked to stop: closes it with the cancellation letter (payments kept). */
+    public function buyerCancel(Request $request, Agreement $agreement): AgreementResource
+    {
+        $data = $request->validate([
+            'requested_on' => self::date(),
+            'note' => ['nullable', 'string', 'max:1000'],
+            'confirm' => ['accepted'],
+        ]);
+
+        return $this->present($this->change->buyerCancel($request->user(), $agreement, $data['requested_on'] ?? today()->toDateString(), $data['note'] ?? null));
+    }
+
     public function reopen(Request $request, Agreement $agreement): AgreementResource
     {
         $data = $request->validate(['reason' => ['required', 'string', 'min:3', 'max:500']]);

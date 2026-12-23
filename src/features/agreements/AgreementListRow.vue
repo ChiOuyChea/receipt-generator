@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { AlertTriangle, CalendarClock, CalendarPlus, Plus } from 'lucide-vue-next'
+import AgreementRowMenu from './AgreementRowMenu.vue'
 import AgreementStatusBadge from './AgreementStatusBadge.vue'
 import CopyPhoneButton from './CopyPhoneButton.vue'
 import Badge from '../../components/ui/Badge.vue'
@@ -13,7 +14,8 @@ import { formatCents } from '../../lib/money'
 import { formatRelativeDay, formatRelativeTime } from '../../lib/time'
 
 // One agreement in the list (plan §5.2). Approved ones show how far the payments have got, and
-// active ones get an inline "+ Payment", the fastest way to record one.
+// active ones get an inline "+ Payment", the fastest way to record one. Lists that ask for it
+// (`menuColumn`) also get "⋯" with Buyer cancels on rows that allow it.
 // Every row and the list header share one column layout (./listColumns), so columns line up. The
 // agreement number is the link, stretched over the whole row; "+ Payment" and "Set" (schedule)
 // sit above it. The payment schedule and next payment date are team only (Phase 7).
@@ -25,9 +27,12 @@ const props = defineProps({
   // Show the buyer's phone as a "copy" button (the agreements list). The customer page leaves it
   // off: every row there has the same number, with its own copy button in the header.
   copyPhone: { type: Boolean, default: false },
+  // Offer "⋯" (Buyer cancels) on rows that allow it, and keep room for it on every row. Off unless
+  // the page handles `buyer-cancel` (the agreements list and the customer page).
+  menuColumn: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['record-payment', 'set-schedule'])
+const emit = defineEmits(['record-payment', 'set-schedule', 'buyer-cancel'])
 
 const { t, locale } = useI18n()
 
@@ -82,8 +87,10 @@ const setButtonClass =
   'relative z-[2] inline-flex h-8 items-center gap-1 rounded-full border border-dashed border-[#FFB22C] px-2.5 text-[#854836] transition-colors hover:bg-[#fff1d8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB22C] dark:text-[#FFB22C] dark:hover:bg-[#3a2a10]'
 
 const canPay = computed(() => Boolean(props.agreement.can?.record_payment))
+const hasMenu = computed(() => props.menuColumn && Boolean(props.agreement.can?.buyer_cancel))
+const hasActions = computed(() => canPay.value || hasMenu.value)
 // A row with "+ Payment" always needs the column, even if the list forgot to ask for it.
-const gridClass = computed(() => listGridClass(props.actionColumn || canPay.value))
+const gridClass = computed(() => listGridClass(props.actionColumn || hasActions.value, props.menuColumn))
 // The amount is what's left to pay on active agreements, otherwise the price (for screen readers).
 const amountLabel = computed(() => (showsBalance.value && !isPaid.value ? t('payments.balance.remaining') : t('agreements.fields.totalPrice')))
 
@@ -125,7 +132,7 @@ const lastPaid = computed(() => {
         {{ buyer || t('agreements.list.noBuyer') }}
       </p>
     </div>
-    <div class="col-start-1 row-start-2 min-w-0 md:col-span-1 md:col-start-auto md:row-start-auto" :class="canPay ? '' : 'col-span-2'">
+    <div class="col-start-1 row-start-2 min-w-0 md:col-span-1 md:col-start-auto md:row-start-auto" :class="hasActions ? '' : 'col-span-2'">
       <p class="truncate text-sm text-black dark:text-[#f7f7f7]">{{ agreement.model || t('agreements.list.noModel') }}</p>
       <template v-if="showsBalance">
         <Progress
@@ -177,8 +184,9 @@ const lastPaid = computed(() => {
       </p>
       <p class="text-xs text-[#a0856e] dark:text-[#7a6050]">{{ showsBalance ? lastPaid : updated }}</p>
     </div>
-    <div v-if="canPay" class="relative z-[2] col-start-2 row-start-2 flex justify-end md:col-start-auto md:row-start-auto">
+    <div v-if="hasActions" class="relative z-[2] col-start-2 row-start-2 flex justify-end gap-2 md:col-start-auto md:row-start-auto">
       <button
+        v-if="canPay"
         type="button"
         class="inline-flex h-11 items-center gap-1 rounded-full border border-[#FFB22C] bg-[#fff8ed] px-3 text-sm font-semibold text-black transition-colors hover:bg-[#fff1d8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB22C] focus-visible:ring-offset-2 dark:bg-[#2a1f15] dark:text-[#f7f7f7] md:h-9"
         :aria-label="t('payments.list.recordFor', { number: agreement.number })"
@@ -188,6 +196,9 @@ const lastPaid = computed(() => {
         <Plus class="h-4 w-4" aria-hidden="true" />
         <span class="hidden xl:inline">{{ t('payments.list.payment') }}</span>
       </button>
+      <AgreementRowMenu v-if="hasMenu" :agreement="agreement" @buyer-cancel="emit('buyer-cancel', $event)" />
+      <!-- Where other rows have "⋯": keeps "+ Payment" lined up down the list (from md, where it's a table). -->
+      <span v-else-if="menuColumn" class="hidden h-9 w-9 shrink-0 md:block" aria-hidden="true" data-row-menu-spacer />
     </div>
     <!-- Phones: the next payment on its own line under the card. -->
     <div v-if="next || canSetSchedule" class="col-span-2 col-start-1 row-start-3 flex items-center gap-1.5 text-xs md:hidden">

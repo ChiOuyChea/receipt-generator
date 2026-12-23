@@ -108,7 +108,8 @@ final class ImportLegacyReceipts
             : null;
 
         // The old app showed negative fees and discounts as 0, so import them as 0.
-        $deliveryFee = max(0, Money::toCents($customer['deliveryFee'] ?? 0));
+        $pickup = ($customer['deliveryService'] ?? null) === Receipt::SERVICE_PICKUP;
+        $deliveryFee = $pickup ? 0 : max(0, Money::toCents($customer['deliveryFee'] ?? 0));
         $discount = max(0, Money::toCents($customer['discount'] ?? 0));
         $fixedRaw = $customer['fixedTotalPrice'] ?? '';
         $fixedTotal = $fixedRaw === '' || $fixedRaw === null || Money::toCents($fixedRaw) < 0 ? null : Money::toCents($fixedRaw);
@@ -119,7 +120,7 @@ final class ImportLegacyReceipts
             'template_type' => ($entry['templateType'] ?? '') === 'elderly' ? 'elderly' : 'standard',
             'customer_name' => $this->text($customer['customerName'] ?? null, 120),
             'phone' => $this->text($customer['phoneNumber'] ?? null, 60),
-            'delivery_address' => $this->text($customer['deliveryAddress'] ?? null, 1000),
+            'delivery_address' => $pickup ? null : $this->text($customer['deliveryAddress'] ?? null, 1000),
             'delivery_service' => $this->text($customer['deliveryService'] ?? null, 40),
             'delivery_service_custom' => $this->text($customer['deliveryServiceCustom'] ?? null, 120),
             'delivery_fee_cents' => $deliveryFee,
@@ -132,6 +133,8 @@ final class ImportLegacyReceipts
 
         $receipt->origin = Receipt::ORIGIN_LEGACY_IMPORT;
         $receipt->legacy_client_id = $id;
+        // Saved before orders had a status: a past sale, so completed.
+        $receipt->status = in_array($entry['status'] ?? null, Receipt::STATUSES, true) ? $entry['status'] : Receipt::STATUS_COMPLETED;
         $receipt->created_by = $user->id;
         $receipt->created_at = $createdAt;
         $receipt->updated_at = now();

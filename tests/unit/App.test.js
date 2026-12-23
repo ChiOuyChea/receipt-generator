@@ -33,10 +33,10 @@ describe('App', () => {
     await router.isReady()
 
     const links = () => wrapper.findAll('[data-section-switch] a')
-    expect(links().map((link) => link.text())).toEqual(['Receipt', 'Products'])
+    expect(links().map((link) => link.text())).toEqual(['Receipt', 'Order Histories', 'Products'])
     expect(links()[0].attributes('aria-current')).toBe('page')
 
-    await links()[1].trigger('click')
+    await links()[2].trigger('click')
     await flushPromises()
     await vi.dynamicImportSettled()
 

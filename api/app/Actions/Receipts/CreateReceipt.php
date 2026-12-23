@@ -29,6 +29,9 @@ use Illuminate\Support\Facades\DB;
  *   without it, so the receipt still saves. A typed line named like a product (capitals and spaces
  *   aside) is linked to it, so it counts as that product's sale. The line keeps its own name and
  *   price either way.
+ * - An order the buyer collects ("pickup") keeps no address and no delivery fee, whatever was sent.
+ * - The order starts open, or completed when the goods are handed over there and then: a pickup, or
+ *   a receipt made at an agreement's hand-over.
  */
 final class CreateReceipt
 {
@@ -54,7 +57,7 @@ final class CreateReceipt
 
     private function find(string $id): ?Receipt
     {
-        return Receipt::withTrashed()->with(['items', 'creator'])->find($id);
+        return Receipt::withTrashed()->with(['items', 'creator', 'statusChanger'])->find($id);
     }
 
     /**
@@ -73,7 +76,7 @@ final class CreateReceipt
         return Product::query()->whereIn('id', $ids)->pluck('id')->mapWithKeys(fn ($id) => [strtolower($id) => true])->all();
     }
 
-    /** The agreement shows its hand-over receipt (the first one made for it). */
+    /** The agreement shows its hand-over receipt: the first one made for it, until that is cancelled. */
     private function linkAgreement(User $user, Receipt $receipt): void
     {
         $agreement = Agreement::query()->lockForUpdate()->find($receipt->agreement_id);
@@ -81,7 +84,7 @@ final class CreateReceipt
             return;
         }
 
-        if ($agreement->receipt_id === null) {
+        if ($agreement->receipt_id === null || $agreement->receipt?->isCancelled()) {
             $agreement->receipt_id = $receipt->id;
             $agreement->saveQuietly();
         }
@@ -109,7 +112,8 @@ final class CreateReceipt
         $terms = trim((string) ($data['warranty_terms'] ?? ''));
         $hasWarranty = $items->contains(fn (array $item) => $item['warranty_value'] !== null);
 
-        $deliveryFee = Money::toCents($data['delivery_fee'] ?? 0);
+        $pickup = ($data['delivery_service'] ?? null) === Receipt::SERVICE_PICKUP;
+        $deliveryFee = $pickup ? 0 : Money::toCents($data['delivery_fee'] ?? 0);
         $discount = Money::toCents($data['discount'] ?? 0);
         $fixedTotal = isset($data['fixed_total']) ? Money::toCents($data['fixed_total']) : null;
 
@@ -119,7 +123,7 @@ final class CreateReceipt
             'template_type' => $data['template_type'],
             'customer_name' => $data['customer_name'] ?? null,
             'phone' => $data['phone'] ?? null,
-            'delivery_address' => $data['delivery_address'] ?? null,
+            'delivery_address' => $pickup ? null : ($data['delivery_address'] ?? null),
             'delivery_service' => $data['delivery_service'] ?? null,
             'delivery_service_custom' => $data['delivery_service_custom'] ?? null,
             'delivery_fee_cents' => $deliveryFee,
@@ -134,6 +138,7 @@ final class CreateReceipt
         $receipt->origin = $offline ? Receipt::ORIGIN_OFFLINE : Receipt::ORIGIN_APP;
         $receipt->created_by = $user->id;
         $receipt->agreement_id = $data['agreement_id'] ?? null;
+        $receipt->status = $pickup || $receipt->agreement_id ? Receipt::STATUS_COMPLETED : Receipt::STATUS_OPEN;
         $receipt->save();
         $receipt->items()->createMany($items->all());
 
@@ -141,6 +146,6 @@ final class CreateReceipt
             $this->linkAgreement($user, $receipt);
         }
 
-        return $receipt->load(['items', 'creator']);
+        return $receipt->load(['items', 'creator', 'statusChanger']);
     }
 }

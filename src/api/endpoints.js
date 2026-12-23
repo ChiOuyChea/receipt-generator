@@ -30,12 +30,36 @@ export const shopApi = {
 }
 
 export const receiptsApi = {
-  // → { items, nextCursor } (newest first, 20 per page)
-  list: ({ search, cursor } = {}) =>
+  // Order Histories: numbered pages, with the total of everything that matches and each tab's count.
+  // status: 'all' or a tab · from, to: 'YYYY-MM-DD' ('' for no limit)
+  orders: ({ search, status, service, from, to, page = 1, perPage = 20 } = {}) =>
     http
-      .get('/receipts', { params: { search: search || undefined, cursor: cursor || undefined } })
-      .then((response) => ({ items: response.data.data, nextCursor: response.data.meta?.next_cursor ?? null })),
+      .get('/receipts', {
+        params: {
+          page,
+          per_page: perPage,
+          search: search || undefined,
+          status: status && status !== 'all' ? status : undefined,
+          service: service || undefined,
+          from: from || undefined,
+          to: to || undefined,
+        },
+      })
+      .then(({ data: { data, meta } }) => ({
+        items: data,
+        page: meta.current_page,
+        lastPage: meta.last_page,
+        total: meta.total,
+        from: meta.from,
+        to: meta.to,
+        orders: meta.totals.orders,
+        totalCents: meta.totals.total_cents,
+        counts: meta.status_counts,
+      })),
+  get: (id) => http.get(`/receipts/${id}`).then(unwrap),
   create: (payload) => http.post('/receipts', payload).then(unwrap),
+  // status: 'open' | 'completed' | 'cancelled' → the receipt
+  setStatus: (id, status) => http.put(`/receipts/${id}/status`, { status }).then(unwrap),
   remove: (id) => http.delete(`/receipts/${id}`),
   restore: (id) => http.post(`/receipts/${id}/restore`).then(unwrap),
   nextNumber: () => http.get('/receipts/next-number').then((response) => response.data.data.receipt_number),

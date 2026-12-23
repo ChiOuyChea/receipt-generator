@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { deliveryServiceName, isPickup } from '../../lib/orders'
 import { formatCurrency } from '../../lib/utils'
 import { hasWarranty, warrantyPrintedText } from '../../lib/warranty'
 import { WARRANTY_ICON_URL } from './warrantyIcon'
@@ -64,17 +65,9 @@ const contactText = computed(() => {
   return t('pdf.contact')
 })
 
-const deliveryServiceName = computed(() => {
-  const service = props.customerInfo.deliveryService
-  if (!service) return ''
-  if (service === 'other') return props.customerInfo.deliveryServiceCustom || ''
-  const map = {
-    vireakbutham: t('pdf.services.vireakbutham'),
-    jalat: t('pdf.services.jalat'),
-    d2d: t('pdf.services.d2d'),
-  }
-  return map[service] || ''
-})
+const deliveryService = computed(() => deliveryServiceName(t, props.customerInfo))
+// Collected at the shop: no address, and no phone line without a phone.
+const pickup = computed(() => isPickup(props.customerInfo))
 </script>
 
 <template>
@@ -111,17 +104,17 @@ const deliveryServiceName = computed(() => {
         <span class="pde-label">{{ t('dialog.customerName') }}:</span>
         <span>{{ t('pdf.walkIn') }}</span>
       </p>
-      <p class="pde-info-row">
+      <p v-if="!pickup || customerInfo.phoneNumber" class="pde-info-row">
         <span class="pde-label">{{ t('dialog.phoneNumber') }}:</span>
         <span>{{ customerInfo.phoneNumber }}</span>
       </p>
-      <p class="pde-info-row">
+      <p v-if="!pickup" class="pde-info-row">
         <span class="pde-label">{{ t('dialog.deliveryAddress') }}:</span>
         <span>{{ customerInfo.deliveryAddress }}</span>
       </p>
-      <p v-if="deliveryServiceName" class="pde-info-row">
+      <p v-if="deliveryService" class="pde-info-row">
         <span class="pde-label">{{ t('pdf.deliveryService') }}:</span>
-        <span>{{ deliveryServiceName }}</span>
+        <span>{{ deliveryService }}</span>
       </p>
     </section>
 

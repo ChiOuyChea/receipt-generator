@@ -170,3 +170,12 @@ describe('import from past receipts', () => {
     ])
   })
 })
+
+describe('cancelled orders', () => {
+  it("aren't sales", () => {
+    const line = (productId) => ({ name: 'Case', quantity: '2', unitPrice: '5', ...(productId ? { productId } : {}) })
+    const entry = (status, productId) => ({ status, issuedOn: '2026-12-20', createdAt: '2026-12-20T03:00:00Z', products: [line(productId)] })
+    expect(salesFromHistory([entry('cancelled', 'p'), entry('open', 'p')], '2026-12-23').get('p').sold).toBe(2)
+    expect(pastSalesFromHistory([entry('cancelled'), entry(undefined)])[0].quantity).toBe(2)
+  })
+})

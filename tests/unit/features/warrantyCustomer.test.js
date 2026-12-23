@@ -18,6 +18,7 @@ const router = () =>
     history: createMemoryHistory(),
     routes: [
       { path: '/a/:id', name: 'agreement', component: { template: '<div />' } },
+      { path: '/o/:id', name: 'order', component: { template: '<div />' } },
       { path: '/c', name: 'customers', component: { template: '<div />' } },
       { path: '/n', name: 'agreement-new', component: { template: '<div />' } },
     ],
@@ -75,8 +76,20 @@ const card = () => document.querySelector('[data-customer-warranties]')
 // Each row as "name | receipt · length | badge".
 const rows = (list) =>
   [...list.querySelectorAll('li')].map((row) =>
-    [...row.querySelectorAll('span.block'), row.querySelector(':scope > span:last-child')].map((node) => node.textContent.replace(/\s+/g, ' ').trim()).join(' | '),
+    [...row.querySelectorAll('span.block, a.block'), row.querySelector(':scope > span:last-child')].map((node) => node.textContent.replace(/\s+/g, ' ').trim()).join(' | '),
   )
+
+describe('customer receipts', () => {
+  it('links each one, and each warranty, to its order, with its status', async () => {
+    const receipt = (id, status, service = 'jalat') => ({ id, receipt_number: `N-${id}`, issued_on: '2026-12-01', customer_name: 'Sokha', final_total_cents: 1000, status, delivery_service: service })
+    await mountPage({ ...customer([warranty('Case', 'R-1', '2027-01-01')]), receipts: [receipt('a', 'open'), receipt('b', 'open', 'pickup'), receipt('c', 'cancelled')] })
+    const rows = [...document.querySelectorAll('[data-customer-receipt]')]
+    expect(rows.map((row) => row.querySelector('a').getAttribute('href'))).toEqual(['/o/a', '/o/b', '/o/c'])
+    expect(rows.map((row) => row.querySelector('[data-order-status]').textContent.trim())).toEqual(['To deliver', 'Ready for pickup', 'Cancelled'])
+    expect(rows.map((row) => Boolean(row.querySelector('.line-through')))).toEqual([false, false, true])
+    expect(card().querySelector('a').getAttribute('href')).toBe('/o/r-R-1')
+  })
+})
 
 describe('customer warranties', () => {
   it('lists the running ones soonest to end first, with the ended ones folded away', async () => {

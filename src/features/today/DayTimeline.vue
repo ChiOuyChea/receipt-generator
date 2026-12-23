@@ -6,6 +6,7 @@ import { History, Loader2 } from 'lucide-vue-next'
 import EmptyState from '../../components/ui/EmptyState.vue'
 import { describeActivity } from '../agreements/activityText'
 import { buildTimeline } from './dayModel'
+import { isCancelled } from '../../lib/orders'
 import { formatCents } from '../../lib/money'
 import { formatCurrency } from '../../lib/utils'
 import { formatClock } from '../../lib/time'
@@ -47,7 +48,7 @@ const items = computed(() =>
           key: item.key,
           time: time(item.at),
           text: t('today.timeline.receipt', { name: receipt.createdBy || t('agreements.activity.system'), number: receipt.receiptNumber, amount: formatCurrency(receipt.totals.finalTotal) }),
-          detail: receipt.customerInfo.customerName,
+          order: receipt,
           tone: 'receipt',
         }
       }
@@ -129,7 +130,13 @@ const dot = { payments: 'bg-emerald-500', confirm: 'bg-emerald-700', agreements:
               {{ [entry.agreement.number, entry.agreement.buyer_name].filter(Boolean).join(' · ') }}
             </p>
           </template>
-          <p v-else-if="entry.detail" class="mt-0.5 truncate text-xs text-[#6b5a50] dark:text-[#b09080]">{{ entry.detail }}</p>
+          <RouterLink
+            v-else-if="entry.order"
+            :to="{ name: 'order', params: { id: entry.order.id } }"
+            class="mt-0.5 block truncate text-xs text-[#854836] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB22C] dark:text-[#FFB22C]"
+          >
+            {{ [isCancelled(entry.order) ? t('orders.status.cancelled') : '', entry.order.customerInfo.customerName || t('pdf.walkIn')].filter(Boolean).join(' · ') }}
+          </RouterLink>
         </div>
       </li>
     </ol>

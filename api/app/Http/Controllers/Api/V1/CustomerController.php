@@ -94,7 +94,7 @@ class CustomerController extends Controller
         return response()->json(['data' => [
             ...$this->present($rows[0]),
             'names' => $names,
-            'receipts_total_cents' => (int) Receipt::query()->where('phone_normalized', $phone)->sum('final_total_cents'),
+            'receipts_total_cents' => (int) Receipt::query()->counted()->where('phone_normalized', $phone)->sum('final_total_cents'),
             'agreements' => AgreementResource::collection($agreements),
             'receipts' => $receipts->map(fn (Receipt $r) => [
                 'id' => $r->id,
@@ -103,6 +103,8 @@ class CustomerController extends Controller
                 'customer_name' => $r->customer_name ?? '',
                 'final_total_cents' => $r->final_total_cents,
                 'agreement_id' => $r->agreement_id,
+                'status' => $r->status,
+                'delivery_service' => $r->delivery_service ?? '',
             ]),
             'warranties' => $this->warranties($phone),
         ]]);
@@ -110,7 +112,7 @@ class CustomerController extends Controller
 
     /**
      * Products sold to this customer with a warranty (plan-warranty.md §3.6), latest end first, at
-     * most 100. Receipts in Trash are left out.
+     * most 100. Receipts in Trash and cancelled orders are left out.
      *
      * @return list<array<string, mixed>>
      */
@@ -119,6 +121,7 @@ class CustomerController extends Controller
         return DB::table('receipt_items')
             ->join('receipts', 'receipts.id', '=', 'receipt_items.receipt_id')
             ->whereNull('receipts.deleted_at')
+            ->where('receipts.status', '<>', Receipt::STATUS_CANCELLED)
             ->where('receipts.phone_normalized', $phone)
             ->whereNotNull('receipt_items.warranty_ends_on')
             ->orderByDesc('receipt_items.warranty_ends_on')
@@ -146,15 +149,17 @@ class CustomerController extends Controller
     /**
      * One row per customer: the name and phone from their latest agreement (formal, full names),
      * else from their latest receipt; counts, money still owed on active
-     * agreements and money paid (swapped and refunded agreements don't count as paid).
+     * agreements and money paid (swapped and refunded agreements don't count as paid; money kept when
+     * the buyer cancelled does). A cancelled order still makes its buyer a customer, but isn't in the
+     * receipt count.
      */
     private function customersSql(): string
     {
         $people = '
-            select buyer_phone_normalized as phone_key, buyer_name as name, buyer_phone as phone, updated_at as seen_at, 1 as is_agreement
+            select buyer_phone_normalized as phone_key, buyer_name as name, buyer_phone as phone, updated_at as seen_at, 1 as is_agreement, 0 as is_counted_receipt
             from agreements where deleted_at is null and buyer_phone_normalized is not null
             union all
-            select phone_normalized, customer_name, phone, created_at, 0
+            select phone_normalized, customer_name, phone, created_at, 0, case when status <> \'cancelled\' then 1 else 0 end
             from receipts where deleted_at is null and phone_normalized is not null';
 
         $grouped = "
@@ -162,14 +167,14 @@ class CustomerController extends Controller
                 (array_agg(name order by is_agreement desc, seen_at desc) filter (where coalesce(trim(name), '') <> ''))[1] as name,
                 (array_agg(phone order by is_agreement desc, seen_at desc))[1] as phone,
                 sum(is_agreement) as agreements_count,
-                count(*) - sum(is_agreement) as receipts_count,
+                sum(is_counted_receipt) as receipts_count,
                 max(seen_at) as last_seen_at
             from ({$people}) people group by phone_key";
 
         $balances = "
             select a.buyer_phone_normalized as phone_key,
                 sum(case when a.status = 'active' then coalesce(a.total_price_cents, 0) - coalesce(p.paid, 0) else 0 end) as owed_cents,
-                sum(case when a.status in ('active', 'paid', 'terminated') then coalesce(p.paid, 0) else 0 end) as paid_cents,
+                sum(case when a.status in ('active', 'paid', 'terminated') or (a.status = 'cancelled' and a.close_reason = 'buyer_request') then coalesce(p.paid, 0) else 0 end) as paid_cents,
                 count(*) filter (where a.status = 'active') as active_count
             from agreements a
             left join (select agreement_id, sum(amount_cents) as paid from agreement_payments where deleted_at is null group by agreement_id) p on p.agreement_id = a.id

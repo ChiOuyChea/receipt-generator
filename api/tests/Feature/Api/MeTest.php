@@ -12,7 +12,7 @@ it('returns the signed-in owner with every owner-only permission', function () {
         ->assertOk()
         ->assertJsonPath('data.id', $owner->id)
         ->assertJsonPath('data.role', 'owner')
-        ->assertJsonPath('data.permissions', ['shop.update', 'users.manage', 'records.delete', 'data.export', 'payments.confirm', 'products.hide']);
+        ->assertJsonPath('data.permissions', ['shop.update', 'users.manage', 'records.delete', 'data.export', 'payments.confirm', 'products.hide', 'agreements.reopen_buyer_cancelled']);
 });
 
 it('gives staff no owner-only permissions', function () {

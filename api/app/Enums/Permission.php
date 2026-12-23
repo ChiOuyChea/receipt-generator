@@ -17,4 +17,7 @@ enum Permission: string
     case ConfirmPayments = 'payments.confirm';
     // Products: hide one from the receipt screen, or restore it. Staff add and edit products.
     case HideProducts = 'products.hide';
+    // Buyer cancels: the letter tells the buyer it's final, so only the owner may reopen one (to
+    // fix a mistake).
+    case ReopenBuyerCancelled = 'agreements.reopen_buyer_cancelled';
 }

@@ -63,12 +63,15 @@ export function describeActivity(entry, { t, locale }) {
       properties.replied_on ??
       properties.closed_on ??
       properties.refunded_on ??
-      properties.handed_over_on,
+      properties.handed_over_on ??
+      properties.requested_on,
   )
+  // Buyer cancels names the money kept, not a payment.
+  const amountCents = entry.event === 'buyer_cancelled' ? properties.total_paid_cents : properties.amount_cents
   const amount =
-    properties.amount_cents === undefined
+    amountCents === undefined
       ? ''
-      : formatCents(properties.amount_cents) + (properties.currency === 'KHR' && properties.amount_khr ? ` (${formatRiel(properties.amount_khr)})` : '')
+      : formatCents(amountCents) + (properties.currency === 'KHR' && properties.amount_khr ? ` (${formatRiel(properties.amount_khr)})` : '')
   const copyOf = properties.duplicated_from ?? ''
   const reason = entry.event === 'terminated' && properties.reason ? t(`lifecycle.reasons.${properties.reason}`) : ''
   const key = `agreements.activity.${entry.event}`

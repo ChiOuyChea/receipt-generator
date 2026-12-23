@@ -34,7 +34,8 @@ class ExportController extends Controller
             echo ',"users":'.json_encode(User::query()->orderBy('id')->get(['id', 'name', 'username', 'role', 'is_active']), JSON_UNESCAPED_UNICODE);
 
             $this->streamArray('receipts', Receipt::query()->with('items')->orderBy('issued_on')->orderBy('id'), fn (Receipt $r) => [
-                ...$r->only(['id', 'receipt_number', 'issued_on', 'template_type', 'customer_name', 'phone', 'delivery_address', 'delivery_service', 'delivery_service_custom', 'delivery_fee_cents', 'discount_cents', 'fixed_total_cents', 'subtotal_cents', 'final_total_cents', 'notes', 'warranty_terms', 'origin', 'agreement_id', 'created_by']),
+                ...$r->only(['id', 'receipt_number', 'issued_on', 'template_type', 'customer_name', 'phone', 'delivery_address', 'delivery_service', 'delivery_service_custom', 'delivery_fee_cents', 'discount_cents', 'fixed_total_cents', 'subtotal_cents', 'final_total_cents', 'notes', 'warranty_terms', 'origin', 'agreement_id', 'created_by', 'status', 'status_changed_by']),
+                'status_changed_at' => $r->status_changed_at?->toIso8601String(),
                 'issued_on' => $r->issued_on?->toDateString(),
                 'items' => $r->items->map(fn ($item) => [
                     ...$item->only(['position', 'name', 'quantity', 'unit_price_cents', 'warranty_value', 'warranty_unit']),

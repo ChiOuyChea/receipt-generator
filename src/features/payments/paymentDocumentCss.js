@@ -1,6 +1,7 @@
 import { registerCaptureCss } from '../../composables/usePdfGenerator'
 
-// Stylesheets for the payment confirmation card and the payment statement (plan §3.6). As with
+// Stylesheets for the payment confirmation card, the payment statement (plan §3.6) and the
+// cancellation letter (Buyer cancels, `.cxl-doc`, built on the confirmation's look). As with
 // the agreement, one string serves the screen and the capture, the Kantumruy Pro web font is
 // kept in the capture, and nothing uses letter-spacing or text-transform (Khmer shaping).
 
@@ -104,6 +105,32 @@ export const PAYMENT_DOCUMENT_CSS = `
 .doc-foot__thanks { font-size: 14px; font-weight: 600; line-height: 1.6; }
 .doc-foot__meta { margin-top: 4px !important; font-size: 12px; line-height: 1.6; color: #6b5a50; }
 
+.cxl-doc h2, .cxl-doc ol { margin: 0; }
+.cxl-doc__title { font-size: 21px; font-weight: 700; line-height: 1.6; color: #854836; }
+.cxl-doc__section { display: flex; flex-direction: column; gap: 10px; }
+.cxl-doc__heading { font-size: 15px; font-weight: 700; line-height: 1.6; color: #854836; }
+.cxl-doc__facts {
+  padding: 14px 16px;
+  border: 1px solid #eadfce;
+  border-radius: 12px;
+  background: #fff8ed;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.cxl-doc__fact { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+.cxl-doc__fact dt { flex: none; color: #6b5a50; }
+.cxl-doc__fact dd { min-width: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.cxl-doc__fact--paid dd { font-weight: 700; }
+.cxl-doc__fact--extra { padding-top: 8px; border-top: 1px solid #eadfce; }
+.cxl-doc__text { font-size: 15px; line-height: 1.75; }
+.cxl-doc__points { padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 15px; line-height: 1.75; }
+.cxl-doc__point { display: grid; grid-template-columns: 26px minmax(0, 1fr); }
+.cxl-doc__point strong { font-weight: 700; }
+.cxl-doc .doc-foot__thanks { font-size: 15px; }
+
 .stm-doc {
   width: ${STATEMENT_WIDTH_PX}px;
   padding: 40px 56px 36px;
@@ -171,6 +198,8 @@ function captureCss(widthPx) {
 
 registerCaptureCss('payment-confirmation', () => captureCss(CONFIRMATION_WIDTH_PX), { keepWebFonts: true, fixTextBaseline: true })
 registerCaptureCss('statement', () => captureCss(STATEMENT_WIDTH_PX), { keepWebFonts: true, fixTextBaseline: true })
+// Buyer cancels: the cancellation letter, the same width and look as a payment confirmation.
+registerCaptureCss('cancellation-letter', () => captureCss(CONFIRMATION_WIDTH_PX), { keepWebFonts: true, fixTextBaseline: true })
 
 export function ensurePaymentDocumentStyles() {
   if (typeof document === 'undefined' || document.querySelector('style[data-payment-documents]')) return
@@ -184,3 +213,4 @@ export function ensurePaymentDocumentStyles() {
 // 480 px at 96 dpi = 127 mm; 794 px = 210 mm (A4 width).
 export const CONFIRMATION_PAPER = { widthMm: 127, heightMm: 200, widthPx: CONFIRMATION_WIDTH_PX, fitContent: true }
 export const STATEMENT_PAPER = { widthMm: 210, heightMm: 297, widthPx: STATEMENT_WIDTH_PX, fitContent: true }
+export const CANCELLATION_PAPER = CONFIRMATION_PAPER

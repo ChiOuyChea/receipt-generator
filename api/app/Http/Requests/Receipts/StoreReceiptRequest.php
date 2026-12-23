@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Receipts;
 
+use App\Models\Receipt;
 use App\Support\Warranty;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -9,7 +10,7 @@ use Illuminate\Validation\Rule;
 /**
  * Mirrors the receipt page's own checks (products: name, quantity > 0, price ≥ 0; delivery:
  * phone, address, fee ≥ 0; a ticked warranty within its unit's range), so anything the page accepts
- * is saved.
+ * is saved. An order the buyer collects (delivery service "pickup") needs no phone, address or fee.
  */
 class StoreReceiptRequest extends FormRequest
 {
@@ -21,6 +22,7 @@ class StoreReceiptRequest extends FormRequest
     /** @return array<string, mixed> */
     public function rules(): array
     {
+        $delivered = Rule::requiredIf($this->input('delivery_service') !== Receipt::SERVICE_PICKUP);
         $money = ['numeric', 'decimal:0,6', 'min:0', 'max:999999999'];
 
         return [
@@ -29,11 +31,11 @@ class StoreReceiptRequest extends FormRequest
             'issued_on' => ['nullable', 'date_format:Y-m-d', 'required_with:client_number'],
             'template_type' => ['required', 'in:standard,elderly'],
             'customer_name' => ['nullable', 'string', 'max:120'],
-            'phone' => ['required', 'string', 'max:60'],
-            'delivery_address' => ['required', 'string', 'max:1000'],
+            'phone' => [$delivered, 'nullable', 'string', 'max:60'],
+            'delivery_address' => [$delivered, 'nullable', 'string', 'max:1000'],
             'delivery_service' => ['nullable', 'string', 'max:40'],
             'delivery_service_custom' => ['nullable', 'string', 'max:120'],
-            'delivery_fee' => ['required', ...$money],
+            'delivery_fee' => [$delivered, 'nullable', ...$money],
             'discount' => ['nullable', ...$money],
             'fixed_total' => ['nullable', ...$money],
             'notes' => ['nullable', 'string', 'max:2000'],

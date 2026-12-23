@@ -62,7 +62,7 @@ const doneMessage = computed(() => {
 async function startImport() {
   try {
     const result = await legacy.runImport({ canImportShop: canImportShop.value })
-    receiptHistory.refresh().catch(() => {})
+    ordersChanged()
     receiptHistory.refreshProductNames()
     businessInfo.refresh().catch(() => {})
     // New products, and sales counted from the receipts that came with them.

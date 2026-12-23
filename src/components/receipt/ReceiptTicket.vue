@@ -24,8 +24,7 @@ const props = defineProps({
   autoFilledIds: { type: Set, default: () => new Set() },
   pendingCount: { type: Number, default: 0 },
   isSyncing: { type: Boolean, default: false },
-  isCopying: { type: Boolean, default: false },
-  isGenerating: { type: Boolean, default: false },
+  isSaving: { type: Boolean, default: false },
   canEditShop: { type: Boolean, default: true },
   // Whether there is anything to start over from (lines or customer details).
   hasContent: { type: Boolean, default: false },
@@ -40,8 +39,7 @@ const emit = defineEmits([
   'save-to-products',
   'start-over',
   'preview',
-  'copy-image',
-  'history',
+  'orders',
   'continue',
   'sync',
   'add-terms',
@@ -216,23 +214,18 @@ const itemCount = computed(() => receipt.totalQuantity)
           <dd class="text-xl tabular-nums" data-final-total>{{ formatCurrency(receipt.finalTotal) }}</dd>
         </div>
       </dl>
-      <div class="grid grid-cols-3 gap-2 text-xs font-semibold">
-        <Button variant="outline" class="h-auto min-h-14 flex-col gap-1 px-1.5 py-2 text-center leading-tight" @click="emit('preview')">
+      <div class="grid grid-cols-2 gap-2 text-xs font-semibold">
+        <Button variant="outline" class="h-auto min-h-14 flex-col gap-1 px-1.5 py-2 text-center leading-tight" data-ticket-preview @click="emit('preview')">
           <Eye class="h-4 w-4" aria-hidden="true" />
           {{ t('app.preview') }}
         </Button>
-        <Button variant="outline" class="h-auto min-h-14 flex-col gap-1 px-1.5 py-2 text-center leading-tight" :disabled="isCopying" @click="emit('copy-image')">
-          <Loader2 v-if="isCopying" class="h-4 w-4 animate-spin" aria-hidden="true" />
-          <Copy v-else class="h-4 w-4" aria-hidden="true" />
-          {{ t('dialog.copyImage') }}
-        </Button>
-        <Button variant="outline" class="h-auto min-h-14 flex-col gap-1 px-1.5 py-2 text-center leading-tight" @click="emit('history')">
+        <Button variant="outline" class="h-auto min-h-14 flex-col gap-1 px-1.5 py-2 text-center leading-tight" data-open-orders @click="emit('orders')">
           <History class="h-4 w-4" aria-hidden="true" />
-          {{ t('history.title') }}
+          {{ t('nav.orders') }}
         </Button>
       </div>
       <div class="text-base font-semibold">
-        <Button class="h-12 w-full" :disabled="isGenerating" data-ticket-continue @click="emit('continue')">
+        <Button class="h-12 w-full" :disabled="isSaving" data-ticket-continue @click="emit('continue')">
           {{ t('app.continue') }}
         </Button>
       </div>

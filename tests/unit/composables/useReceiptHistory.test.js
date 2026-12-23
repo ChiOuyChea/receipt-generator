@@ -20,7 +20,7 @@ describe('useReceiptHistory (local adapter)', () => {
 
   it('keeps the same public interface', async () => {
     const api = await loadHistory()
-    expect(Object.keys(api).sort()).toEqual(['addEntry', 'deleteEntry', 'getEntry', 'getUniqueProductNames', 'history', 'lastWarranties'])
+    expect(Object.keys(api).sort()).toEqual(['addEntry', 'deleteEntry', 'getEntry', 'getUniqueProductNames', 'history', 'lastWarranties', 'restoreEntry', 'setStatus'])
   })
 
   it('reads existing entries saved by the current app', async () => {

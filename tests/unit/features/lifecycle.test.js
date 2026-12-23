@@ -150,7 +150,13 @@ describe('lifecycle panel', () => {
 
     mountPanel({ status: 'paid', handedOverOn: '2026-12-08', handedOverBy: 'Dara', receipt: { id: 'r', number: 'ChiOuy-20261208' } })
     expect(wrapper.text()).toContain('Receipt ChiOuy-20261208 was made for it.')
-    expect(buttons()).toEqual([])
+    expect(buttons()).toEqual(['View order'])
+  })
+
+  it('says when that receipt was cancelled, and offers a new one', () => {
+    mountPanel({ status: 'paid', handedOverOn: '2026-12-08', handedOverBy: 'Dara', receipt: { id: 'r', number: 'ChiOuy-20261208', status: 'cancelled' } })
+    expect(wrapper.text()).toContain('Receipt ChiOuy-20261208 was cancelled.')
+    expect(buttons()).toEqual(['View order', 'Create receipt'])
   })
 
   it('says how it was closed, with the refund, and offers to reopen', () => {

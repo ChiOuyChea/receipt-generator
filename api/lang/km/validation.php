@@ -98,6 +98,7 @@ return [
         'delivery_days' => 'ចំនួនថ្ងៃប្រគល់ទំនិញ',
         'internal_note' => 'កំណត់ចំណាំផ្ទៃក្នុង',
         'approved_on' => 'កាលបរិច្ឆេទយល់ព្រម',
+        'requested_on' => 'ថ្ងៃស្នើសុំលុបចោល',
         'consent' => 'ការយល់ព្រមរបស់អ្នកទិញ',
         'amount_khr' => 'ចំនួនប្រាក់រៀល',
         'first_payment.amount_khr' => 'ចំនួនប្រាក់រៀល',

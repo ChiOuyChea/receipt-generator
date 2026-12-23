@@ -149,7 +149,7 @@ export const useDayStore = defineStore('day', {
     // Call once while the screen is open; returns the function that stops it.
     connect() {
       const payments = usePaymentsStore()
-      return payments.$onAction(({ name, args, after, onError }) => {
+      const stop = payments.$onAction(({ name, args, after, onError }) => {
         if (name === 'confirm') {
           const [payment, { by = '' } = {}] = args
           const undo = this.markConfirmed(payment.id, true, by)
@@ -179,6 +179,11 @@ export const useDayStore = defineStore('day', {
           after(() => this.refreshSoon())
         }
       })
+      return () => {
+        stop()
+        // A refresh still waiting has no screen to update.
+        clearTimeout(this._refreshTimer)
+      }
     },
   },
 })

@@ -8,7 +8,7 @@ import { useSessionStore } from '../stores/sessionStore'
 import { useToConfirmStore } from '../stores/toConfirmStore'
 
 // Slim bar above every signed-in screen: sections on the left, the account menu on the right.
-// Today · Receipts · Products · Agreements · Customers · Team (owner), plan §5.1 and Phase 8 §4.6.
+// Today · Receipts · Order Histories · Products · Agreements · Customers · Team (owner), plan §5.1 and Phase 8 §4.6.
 
 const { t } = useI18n()
 const session = useSessionStore()
@@ -37,8 +37,9 @@ const links = computed(() => [
     ariaLabel: badge.value ? t('nav.todayBadge', { count: toConfirm.count }, toConfirm.count) : undefined,
   },
   { to: { name: 'receipts' }, label: t('nav.receipts'), section: ['receipts'] },
-  { to: { name: 'products' }, label: t('nav.products'), section: ['products'] },
   { to: { name: 'agreements' }, label: t('nav.agreements'), section: ['agreements', 'agreement', 'agreement-new', 'agreement-edit'] },
+  { to: { name: 'orders' }, label: t('nav.orders'), section: ['orders', 'order'] },
+  { to: { name: 'products' }, label: t('nav.products'), section: ['products'] },
   { to: { name: 'customers' }, label: t('nav.customers'), section: ['customers', 'customer'] },
   ...(session.can('users.manage') ? [{ to: { name: 'team' }, label: t('nav.team'), section: ['team'] }] : []),
 ])

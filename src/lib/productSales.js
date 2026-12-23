@@ -1,12 +1,14 @@
 import { parseMoneyToCents } from './money'
 import { entryIssuedOn, normalizeWarranty } from './warranty'
 import { findDuplicate, findSimilar, productMatchKey, tidyText } from './products'
+import { orderStatus } from './orders'
 import { localIsoDate, parseIsoDate } from './receiptNumber'
 
 // Product sales (plan: product list and tap-to-add receipt screen, P4).
 // - A product's sales are the receipt lines linked to it (`productId`). A line is linked when it's
 //   tapped from the list, and a typed line when its name is a product's (capitals and spaces
 //   aside): as the receipt is saved, and when a product gets that name or imports it.
+// - A cancelled order's lines aren't sales.
 // - API mode: the server counts them (receipts in the Trash left out) and sends them with each
 //   product. Browser-only mode: counted here from the receipts kept in this browser (the last 50).
 // - Sales: { sold, soldRecent, lastSoldOn, lastSoldAt }: how many sold in all and in the last
@@ -58,6 +60,7 @@ export function salesFromHistory(entries, today = localIsoDate()) {
   const since = daysBefore(today, RECENT_DAYS - 1)
   const sales = new Map()
   for (const entry of entries ?? []) {
+    if (orderStatus(entry) === 'cancelled') continue
     const day = entryIssuedOn(entry)
     const savedAt = typeof entry?.createdAt === 'string' && entry.createdAt ? entry.createdAt : null
     for (const line of entry?.products ?? []) {
@@ -133,6 +136,7 @@ export function linkLinesToProducts(lines, products) {
 export function pastSalesFromHistory(entries) {
   const rows = new Map()
   for (const entry of entries ?? []) {
+    if (orderStatus(entry) === 'cancelled') continue
     const day = entryIssuedOn(entry) || null
     for (const line of entry?.products ?? []) {
       const name = tidyText(line?.name)

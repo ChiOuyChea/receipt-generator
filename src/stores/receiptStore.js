@@ -3,6 +3,7 @@ import { toNumber, formatDate, formatDateElderly } from '../lib/utils'
 import { localIsoDate } from '../lib/receiptNumber'
 import { WARRANTY_UNITS, hasWarranty, isValidWarranty, normalizeWarranty } from '../lib/warranty'
 import { centsToDecimal } from '../lib/money'
+import { isPickup } from '../lib/orders'
 
 const STORAGE_KEY = 'receipt-pdf-creation-draft'
 
@@ -93,8 +94,9 @@ export const useReceiptStore = defineStore('receipt', {
     // Products with a warranty that will print.
     warrantyCount: (state) => state.products.filter(hasWarranty).length,
 
+    // Nothing to deliver when the buyer collects it: a fee typed earlier stays in the form, unused.
     deliveryFee: (state) =>
-      Math.max(0, toNumber(state.customerInfo.deliveryFee)),
+      isPickup(state.customerInfo) ? 0 : Math.max(0, toNumber(state.customerInfo.deliveryFee)),
 
     discount: (state) =>
       Math.max(0, toNumber(state.customerInfo.discount)),
@@ -225,6 +227,16 @@ export const useReceiptStore = defineStore('receipt', {
       this.customerErrors = {}
     },
 
+    // The order was saved: everything goes, the customer included, so one buyer's address never ends
+    // up on the next one's receipt. The delivery service stays, as it's usually the same one again,
+    // unless the buyer collected it.
+    resetForNextOrder() {
+      const { deliveryService, deliveryServiceCustom } = this.customerInfo
+      const keep = isPickup(this.customerInfo) ? {} : { deliveryService, deliveryServiceCustom }
+      this.resetDraft()
+      this.customerInfo = { ...this.customerInfo, ...keep }
+    },
+
     refreshReceiptNumber() {
       this.receiptNumber = createReceiptNumber()
     },
@@ -277,14 +289,15 @@ export const useReceiptStore = defineStore('receipt', {
 
     validateCustomerInfo(t) {
       this.customerErrors = {}
+      const pickup = isPickup(this.customerInfo)
 
-      if (!this.customerInfo.phoneNumber.trim()) {
+      if (!pickup && !this.customerInfo.phoneNumber.trim()) {
         this.customerErrors.phoneNumber = t('validation.phoneRequired')
       }
-      if (!this.customerInfo.deliveryAddress.trim()) {
+      if (!pickup && !this.customerInfo.deliveryAddress.trim()) {
         this.customerErrors.deliveryAddress = t('validation.addressRequired')
       }
-      if (this.customerInfo.deliveryFee === '' || toNumber(this.customerInfo.deliveryFee) < 0) {
+      if (!pickup && (this.customerInfo.deliveryFee === '' || toNumber(this.customerInfo.deliveryFee) < 0)) {
         this.customerErrors.deliveryFee = t('validation.deliveryFeeValid')
       }
       if (this.customerInfo.discount !== '' && toNumber(this.customerInfo.discount) < 0) {

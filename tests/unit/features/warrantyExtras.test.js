@@ -4,24 +4,24 @@ import { nextTick, shallowRef } from 'vue'
 import { createPinia } from 'pinia'
 import { createMemoryHistory } from 'vue-router'
 import App from '../../../src/App.vue'
-import ReceiptHistoryPanel from '../../../src/components/receipt/ReceiptHistoryPanel.vue'
 import AutocompleteInput from '../../../src/components/ui/AutocompleteInput.vue'
 import { createAppRouter } from '../../../src/router'
 import { initStorePersistence } from '../../../src/stores/persistence'
 import { createProduct, useReceiptStore } from '../../../src/stores/receiptStore'
+import { RECEIPT_HISTORY_KEY } from '../../../src/api/adapters/receiptHistoryLocal'
+import { reloadLocalReceiptHistoryForTests } from '../../../src/composables/useReceiptHistory'
 import { createTestI18n, flushPromises } from '../../helpers'
 
 // Warranty extras (plan-warranty.md W4), browser-only mode: auto-fill from this browser's history,
-// and the warranty badge and lines in Receipt History.
+// and the warranty badge and lines in Order Histories.
 
 // Set by a test to see the page as the PDF is drawn.
-let onGeneratePdf = () => {}
 vi.mock('../../../src/composables/usePdfGenerator', async (importOriginal) => ({
   ...(await importOriginal()),
   usePdfGenerator: () => ({
     isGenerating: shallowRef(false),
     isCopying: shallowRef(false),
-    generatePdf: async () => onGeneratePdf(),
+    generatePdf: async () => {},
     copyAsImage: async () => 'downloaded',
     shareAsImage: async () => 'shared',
   }),
@@ -31,7 +31,6 @@ let wrapper
 afterEach(() => {
   wrapper?.unmount()
   wrapper = null
-  onGeneratePdf = () => {}
   vi.useRealTimers()
 })
 
@@ -122,12 +121,14 @@ describe('receipt page', () => {
 
   // Review of W4: a hand-over product still waiting for a past sale could be filled in while the
   // receipt was saved, so the PDF and the saved receipt differed.
-  it('stops the hand-over wait before the receipt is saved and printed', async () => {
+  it('stops the hand-over wait before the receipt is saved', async () => {
     const store = await mountPage()
-    let waitingAtPdf
-    onGeneratePdf = () => {
-      waitingAtPdf = [...store.warrantyAutoFillIds]
-    }
+    let waitingAtSave
+    const setItem = Storage.prototype.setItem
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (key, value) {
+      if (key === RECEIPT_HISTORY_KEY) waitingAtSave = [...store.warrantyAutoFillIds]
+      return setItem.call(this, key, value)
+    })
     store.products = [createProduct({ id: 'h1', name: 'Galaxy S24', unitPrice: '500' })]
     store.warrantyAutoFillIds = ['h1']
     store.customerInfo.phoneNumber = '012 345 678'
@@ -140,21 +141,24 @@ describe('receipt page', () => {
     document.querySelector('form[class*="max-w-2xl"]').dispatchEvent(new Event('submit'))
     await flushPromises()
 
-    expect(waitingAtPdf).toEqual([])
+    spy.mockRestore()
+    expect(waitingAtSave).toEqual([])
   })
 
-  it('shows the warranty badge in Receipt History', async () => {
+  it("opens Order Histories from the ticket, with the new receipt's warranty badge", async () => {
     const store = await mountPage()
     await makeReceipt(store, [createProduct({ id: 'p1', name: 'iPhone 13', unitPrice: '450', warranty: { value: '6', unit: 'month' } })])
 
-    button('Receipt History').click()
-    await nextTick()
+    document.querySelector('[data-open-orders]').click()
+    await flushPromises()
+    await vi.dynamicImportSettled()
+    await flushPromises()
     const badge = document.querySelector('[data-warranty-badge]')
     expect(badge.textContent.trim()).toMatch(/^Under warranty · until \w{3} \d{2}, \d{4}$/)
   })
 })
 
-describe('Receipt History', () => {
+describe('Order Histories', () => {
   const entries = [
     {
       id: 'e1',
@@ -184,35 +188,38 @@ describe('Receipt History', () => {
     { id: 'e3', receiptNumber: 'ChiOuy-20251201', createdAt: '2025-12-01T03:00:00.000Z', templateType: 'standard', customerInfo: {}, totals: {}, products: [{ id: 'e', name: 'Case', quantity: '1', unitPrice: '5' }] },
   ]
 
-  function mountPanel(locale = 'en') {
+  async function open(path, locale = 'en') {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 11, 20, 10))
-    wrapper = mount(ReceiptHistoryPanel, { props: { open: true, history: entries }, attachTo: document.body, global: { plugins: [createTestI18n(locale)] } })
+    localStorage.setItem(RECEIPT_HISTORY_KEY, JSON.stringify(entries))
+    reloadLocalReceiptHistoryForTests()
+    const router = createAppRouter(createMemoryHistory())
+    wrapper = mount(App, { global: { plugins: [createPinia(), createTestI18n(locale), router] }, attachTo: document.body })
+    await router.push(path)
+    await vi.dynamicImportSettled()
+    await flushPromises()
   }
 
   const badges = () => [...document.querySelectorAll('[data-warranty-badge]')].map((node) => node.textContent.trim())
 
-  it('marks each receipt with a warranty: running (with its latest end) or ended', () => {
-    mountPanel()
+  it('marks each order with a warranty: running (with its latest end) or ended', async () => {
+    await open('/orders')
     expect(badges()).toEqual(['Under warranty · until Jun 13, 2027', 'Warranty ended'])
     const [running, ended] = document.querySelectorAll('[data-warranty-badge]')
     expect(running.className).toContain('emerald')
     expect(ended.className).not.toContain('emerald')
   })
 
-  it('lists each product\'s warranty and how it stands in the details', async () => {
-    mountPanel()
-    document.querySelectorAll('button[aria-label="View"]')[0].click()
-    await nextTick()
-
+  it("lists each product's warranty and how it stands on the order's page", async () => {
+    await open('/orders/e1')
     expect([...document.querySelectorAll('[data-warranty-detail]')].map((node) => node.textContent.trim())).toEqual([
       '6 months · until Jun 13, 2027 · 175 days left',
       '7 days · until Dec 20, 2026 · Ends today',
     ])
   })
 
-  it('reads in Khmer', () => {
-    mountPanel('km')
+  it('reads in Khmer', async () => {
+    await open('/orders', 'km')
     expect(badges()).toEqual(['កំពុងធានា · រហូតដល់ Jun 13, 2027', 'ផុតការធានា'])
   })
 })

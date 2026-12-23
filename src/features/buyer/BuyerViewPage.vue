@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { AlertCircle, CheckCircle2, Languages, Loader2, PackageCheck, Phone } from 'lucide-vue-next'
+import { AlertCircle, Ban, CheckCircle2, Languages, Loader2, PackageCheck, Phone } from 'lucide-vue-next'
 import Card from '../../components/ui/Card.vue'
 import Progress from '../../components/ui/Progress.vue'
 import AgreementDocument from '../agreements/AgreementDocument.vue'
@@ -9,9 +9,11 @@ import CaptureShareActions from '../agreements/CaptureShareActions.vue'
 import ScaledDocument from '../agreements/ScaledDocument.vue'
 import { AGREEMENT_PAPER } from '../agreements/documentCss'
 import { registerTemplate } from '../agreements/template'
+import CancellationLetterCard from '../agreements/lifecycle/CancellationLetterCard.vue'
+import { fromApiLetter } from '../agreements/lifecycle/cancellationLetter'
 import FitWidth from '../payments/FitWidth.vue'
 import PaymentStatement from '../payments/PaymentStatement.vue'
-import { STATEMENT_PAPER, STATEMENT_WIDTH_PX } from '../payments/paymentDocumentCss'
+import { CANCELLATION_PAPER, CONFIRMATION_WIDTH_PX, STATEMENT_PAPER, STATEMENT_WIDTH_PX } from '../payments/paymentDocumentCss'
 import { formatIsoDate, fromApiPayment } from '../payments/paymentModel'
 import { LOCALE_STORAGE_KEY } from '../../i18n'
 import { formatCents } from '../../lib/money'
@@ -20,6 +22,8 @@ import { formatRiel } from '../../lib/riel'
 // The buyer's page (Phase 6): opened from the shop's private link, no login. Shows what the
 // buyer agreed to, what they've paid and what's left, and lets them save both as PDF.
 // Khmer first (unless this browser already chose a language), with a switch to English.
+// Once the buyer has cancelled (plan-for-review C5), the cancellation letter takes the balance's
+// place: nothing more is owed, so the balance, "left after" and the statement would mislead.
 
 const props = defineProps({
   token: { type: String, required: true },
@@ -30,6 +34,7 @@ const state = shallowRef('loading')
 const shop = shallowRef(null)
 const agreement = shallowRef(null)
 const payments = shallowRef([])
+const letter = shallowRef(null)
 
 function fromPublic(data) {
   return {
@@ -49,6 +54,7 @@ function fromPublic(data) {
     deliveryDueOn: data.delivery_due_on,
     handedOverOn: data.handed_over_on,
     closedOn: data.closed_on,
+    closeReason: data.close_reason ?? null,
     totalPaidCents: data.total_paid_cents,
     remainingCents: data.remaining_cents,
     progressPct: data.progress_pct,
@@ -64,6 +70,7 @@ async function load() {
     shop.value = { name: data.shop.name, address: data.shop.address, phone: data.shop.phone, logoUrl: data.shop.logo_url }
     agreement.value = fromPublic(data.agreement)
     payments.value = data.payments.map(fromApiPayment)
+    letter.value = fromApiLetter(data.cancellation_letter)
     state.value = 'ready'
   } catch (error) {
     state.value = error.response?.status === 404 ? 'notfound' : 'error'
@@ -71,9 +78,11 @@ async function load() {
 }
 
 const isPaid = computed(() => agreement.value?.status === 'paid')
+const buyerCancelled = computed(() => agreement.value?.status === 'cancelled' && agreement.value?.closeReason === 'buyer_request')
 const statusLine = computed(() => {
   const a = agreement.value
   if (!a) return ''
+  if (buyerCancelled.value) return t('buyer.status.buyerCancelled', { date: formatIsoDate(a.closedOn) })
   if (a.status === 'paid' && a.handedOverOn) return t('buyer.status.handedOver', { date: formatIsoDate(a.handedOverOn) })
   if (a.status === 'paid') return t('buyer.status.paid', { date: formatIsoDate(a.paidInFullOn), due: formatIsoDate(a.deliveryDueOn) })
   if (a.status === 'active') return t('buyer.status.active', { percent: a.progressPct })
@@ -137,11 +146,24 @@ onMounted(() => {
           <h1 class="mt-1 text-2xl font-bold">{{ agreement.title || agreement.model }}</h1>
           <p class="mt-2 flex items-start gap-2 text-sm font-medium" :class="isPaid ? 'text-emerald-700 dark:text-emerald-300' : 'text-black dark:text-[#f7f7f7]'">
             <PackageCheck v-if="isPaid" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <Ban v-else-if="buyerCancelled" class="mt-0.5 h-4 w-4 shrink-0 text-[#6b5a50] dark:text-[#b09080]" aria-hidden="true" />
             {{ statusLine }}
           </p>
         </section>
 
-        <Card class="mt-4 p-5" role="region" :aria-label="t('payments.balance.label')">
+        <Card v-if="letter" class="mt-4 space-y-4 p-5" role="region" :aria-label="t('buyer.letterTitle')" data-buyer-letter>
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <h2 class="text-sm font-semibold text-[#6b5a50] dark:text-[#b09080]">{{ t('buyer.letterTitle') }}</h2>
+            <CaptureShareActions template="cancellation-letter" :paper="CANCELLATION_PAPER" :filename="`${agreement.number}-${t('lifecycle.letter.filePart')}`" size="sm">
+              <CancellationLetterCard :letter="letter" :shop="shop" />
+            </CaptureShareActions>
+          </div>
+          <FitWidth :width="CONFIRMATION_WIDTH_PX">
+            <CancellationLetterCard :letter="letter" :shop="shop" />
+          </FitWidth>
+        </Card>
+
+        <Card v-if="!buyerCancelled" class="mt-4 p-5" role="region" :aria-label="t('payments.balance.label')">
           <div class="grid grid-cols-3 gap-3">
             <div>
               <p class="text-xs text-[#a0856e] dark:text-[#7a6050]">{{ t('payments.balance.total') }}</p>
@@ -173,7 +195,7 @@ onMounted(() => {
                 </span>
                 <span class="block text-xs text-[#6b5a50] dark:text-[#b09080]">#{{ payment.number }} · {{ formatIsoDate(payment.paidOn) }}</span>
               </span>
-              <span class="shrink-0 text-right text-xs text-[#6b5a50] dark:text-[#b09080]">{{ t('buyer.leftAfter', { amount: formatCents(payment.remainingAfterCents) }) }}</span>
+              <span v-if="!buyerCancelled" class="shrink-0 text-right text-xs text-[#6b5a50] dark:text-[#b09080]">{{ t('buyer.leftAfter', { amount: formatCents(payment.remainingAfterCents) }) }}</span>
             </li>
           </ol>
         </Card>
@@ -190,7 +212,7 @@ onMounted(() => {
           </ScaledDocument>
         </Card>
 
-        <Card v-if="payments.length" class="mt-4 space-y-4 p-5">
+        <Card v-if="payments.length && !buyerCancelled" class="mt-4 space-y-4 p-5">
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 class="text-sm font-semibold text-[#6b5a50] dark:text-[#b09080]">{{ t('payments.statement.title') }}</h2>
             <CaptureShareActions template="statement" :paper="STATEMENT_PAPER" :filename="`${agreement.number}-${t('payments.statement.filePart')}`" size="sm">
@@ -202,7 +224,7 @@ onMounted(() => {
           </FitWidth>
         </Card>
 
-        <p class="mt-6 text-center text-xs text-[#a0856e] dark:text-[#7a6050]">{{ t('buyer.footer', { shop: shop.name }) }}</p>
+        <p class="mt-6 text-center text-xs text-[#a0856e] dark:text-[#7a6050]">{{ t(buyerCancelled ? 'buyer.footerCancelled' : 'buyer.footer', { shop: shop.name }) }}</p>
       </template>
     </div>
   </main>

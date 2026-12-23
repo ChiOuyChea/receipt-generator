@@ -36,11 +36,14 @@ class DayController extends Controller
         $events = DayActivity::events($day);
 
         $receipts = Receipt::query()
-            ->with(['items', 'creator'])
+            ->with(['items', 'creator', 'statusChanger'])
             ->where('issued_on', $day->toDateString())
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->get();
+
+        // A cancelled order stays in the day's list, but isn't counted.
+        $counted = $receipts->reject(fn (Receipt $receipt) => $receipt->isCancelled());
 
         $owner = $request->user()->hasPermission(Permission::ConfirmPayments);
 
@@ -50,8 +53,8 @@ class DayController extends Controller
             'is_today' => $isToday,
             'totals' => [
                 ...DayActivity::totals($day),
-                'receipt_count' => $receipts->count(),
-                'receipts_total_cents' => (int) $receipts->sum('final_total_cents'),
+                'receipt_count' => $counted->count(),
+                'receipts_total_cents' => (int) $counted->sum('final_total_cents'),
             ],
             'payments' => DayActivity::payments($day, $request->user()),
             'payments_limit' => DayActivity::PAYMENTS_LIMIT,

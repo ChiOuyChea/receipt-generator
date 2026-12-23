@@ -70,6 +70,10 @@ describe('warranty conditions on the receipt page', () => {
   }
 
   const button = (text) => [...document.querySelectorAll('button')].find((node) => node.textContent.trim() === text)
+  const click = async (selector) => {
+    document.querySelector(selector).click()
+    await flushPromises()
+  }
   const summaryRow = (label) => [...document.querySelectorAll('dl > div')].find((row) => row.querySelector('dt')?.textContent.trim() === label)
 
   it('saves the conditions from Business info, with a character count', async () => {
@@ -135,6 +139,7 @@ describe('warranty conditions on the receipt page', () => {
     shop.warrantyTerms = TERMS
     store.products = [warrantyProduct(), plainProduct()]
     await nextTick()
+    await click('[data-ticket-preview]')
 
     const preview = () => [...document.querySelectorAll('.pdf-warranty-terms, .pde-warranty-terms')].map((node) => node.textContent)
     expect(preview().some((text) => text.includes('Covers factory defects only.'))).toBe(true)
@@ -157,6 +162,7 @@ describe('warranty conditions on the receipt page', () => {
     document.querySelector('form[class*="max-w-2xl"]').dispatchEvent(new Event('submit'))
     await flushPromises()
 
+    await click('[data-order-copy]')
     expect(captured.texts.at(-1)).toContain('Covers factory defects only.')
     const [entry] = JSON.parse(localStorage.getItem(RECEIPT_HISTORY_KEY))
     expect(entry.warrantyTerms).toBe(TERMS)
@@ -182,6 +188,7 @@ describe('warranty conditions on the receipt page', () => {
     await flushPromises()
 
     expect(JSON.parse(localStorage.getItem(RECEIPT_HISTORY_KEY))[0].warrantyTerms).toBe('')
+    await click('[data-order-copy]')
     expect(captured.texts.at(-1)).not.toContain('Covers factory defects only.')
   })
 

@@ -7,14 +7,16 @@ use App\Models\Agreement;
 use App\Models\AgreementPayment;
 use App\Models\AgreementTemplate;
 use App\Models\ShopSetting;
+use App\Support\CancellationLetter;
 use App\Support\PaymentLedger;
 use Illuminate\Http\JsonResponse;
 
 /**
  * The buyer's read-only page (Phase 6): reached with the agreement's secret link, no login.
- * Only what the buyer already knows: the terms, the balance and each payment. No payment notes,
- * slips, staff names or internal note, and the buyer's phone partly hidden in case the link is
- * forwarded. A turned-off link answers 404, like an unknown one.
+ * Only what the buyer already knows: the terms, the balance, each payment and, once the buyer
+ * cancelled, the letter they were sent. No payment notes, slips, staff names or internal note,
+ * and the buyer's phone partly hidden in case the link is forwarded. A turned-off link answers
+ * 404, like an unknown one.
  */
 class PublicAgreementController extends Controller
 {
@@ -80,6 +82,8 @@ class PublicAgreementController extends Controller
                 ]),
             // The wording this agreement was agreed with (version 1 is built into the app).
             'template' => $agreement->template_version > 1 ? AgreementTemplate::query()->find($agreement->template_version)?->content : null,
+            // Cancelled at the buyer's request: the letter they were sent (phone hidden, no staff name).
+            'cancellation_letter' => CancellationLetter::present($agreement, forBuyer: true),
         ];
 
         return response()->json(['data' => $data])->withHeaders([

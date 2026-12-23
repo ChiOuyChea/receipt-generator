@@ -1,10 +1,11 @@
 import { formatDate, formatDateElderly, toNumber } from '../../lib/utils'
 import { parseIsoDate } from '../../lib/receiptNumber'
+import { initialStatus, savedCustomerInfo } from '../../lib/orders'
 import { hasWarranty, normalizeWarranty, printedWarrantyTerms, warrantyCount } from '../../lib/warranty'
 
 // Converts between the receipt page's data (camelCase, amounts as typed strings) and the API
 // (snake_case, amounts in cents). History entries keep the exact shape the old browser-only
-// history used, so the history panel and "Duplicate" work unchanged.
+// history used, so the order pages and "Duplicate" work unchanged.
 //
 // Warranties (plan-warranty.md): a product's warranty is sent only when it has one, so receipts
 // without one send exactly what they did before. Entries carry `issuedOn` (the receipt date as
@@ -18,7 +19,8 @@ const apiWarranty = (product) =>
   hasWarranty(product) ? { warranty_value: warrantyCount(product.warranty), warranty_unit: product.warranty.unit } : {}
 
 // Receipt page draft → POST /receipts body.
-export function toApiReceipt({ id, products, customerInfo, templateType, warrantyTerms }) {
+export function toApiReceipt({ id, products, customerInfo: typed, templateType, warrantyTerms }) {
+  const customerInfo = savedCustomerInfo(typed)
   const terms = printedWarrantyTerms(products, warrantyTerms)
 
   return {
@@ -87,12 +89,17 @@ export function fromApiReceipt(receipt) {
     templateType: receipt.template_type,
     createdAt: receipt.created_at,
     createdBy: receipt.created_by?.name ?? '',
+    status: receipt.status ?? 'completed',
+    statusChangedAt: receipt.status_changed_at ?? '',
+    statusChangedBy: receipt.status_changed_by?.name ?? '',
+    agreementId: receipt.agreement_id ?? null,
     origin: receipt.origin,
   }
 }
 
 // Receipt page draft → history entry, for a receipt saved on this device while offline.
-export function draftToEntry(id, draft) {
+// handedOver: made at an agreement's hand-over.
+export function draftToEntry(id, draft, { handedOver = false } = {}) {
   return {
     id,
     receiptNumber: draft.receiptNumber,
@@ -101,11 +108,12 @@ export function draftToEntry(id, draft) {
     issuedOn: draft.issuedOn ?? '',
     products: draft.products.map((product) => ({ ...product, warranty: normalizeWarranty(product.warranty) })),
     warrantyTerms: printedWarrantyTerms(draft.products, draft.warrantyTerms),
-    customerInfo: { ...draft.customerInfo },
+    customerInfo: savedCustomerInfo(draft.customerInfo),
     totals: { ...draft.totals },
     templateType: draft.templateType,
     createdAt: new Date().toISOString(),
     createdBy: '',
+    status: initialStatus(draft.customerInfo, { handedOver }),
     origin: 'offline',
   }
 }

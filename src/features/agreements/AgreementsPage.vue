@@ -14,6 +14,7 @@ import AgreementListHeader from './AgreementListHeader.vue'
 import AgreementListRow from './AgreementListRow.vue'
 import AgreementsDashboard from './AgreementsDashboard.vue'
 import BlankTemplateDialog from './BlankTemplateDialog.vue'
+import BuyerCancelFlow from './lifecycle/BuyerCancelFlow.vue'
 import ScheduleDialog from './ScheduleDialog.vue'
 import PaymentDialogs from '../payments/PaymentDialogs.vue'
 import { useAgreementsStore } from '../../stores/agreementsStore'
@@ -23,7 +24,8 @@ import { loadTemplates } from './template'
 import { listGridClass } from './listColumns'
 
 // Agreements home (plan §5.2): tabs with counts, search, rows (with an inline "+ Payment" on
-// active ones), numbered pages, blank template, new agreement.
+// active ones, and "⋯" with Buyer cancels on those with payments), numbered pages, blank
+// template, new agreement.
 
 const { t } = useI18n()
 const router = useRouter()
@@ -44,6 +46,26 @@ async function recordPayment(agreement) {
 // Paid in full moves the row to another tab; refresh the counts without clearing the list.
 function onPaymentsChanged() {
   store.refreshCounts().catch(() => {})
+}
+
+// "⋯ → Buyer cancels…" on a row (plan-for-review C4). Once saved, the letter shows and the list
+// reloads: the agreement moves to Closed, and the counts change.
+const buyerCancelFlow = useTemplateRef('buyerCancelFlow')
+
+function buyerCancel(agreement) {
+  buyerCancelFlow.value?.start(agreement)
+}
+
+function onBuyerCancelled() {
+  load(store.list.page)
+}
+
+// "Review" in the Buyer cancels dialog (owner): the unconfirmed payments, on top of it.
+async function reviewPayments(agreement) {
+  if (!agreement) return
+  payingId.value = agreement.id
+  await nextTick()
+  paymentDialogs.value?.openReview()
 }
 
 // "Set" on a row without a payment schedule (Phase 7). The row updates from the store; the
@@ -92,6 +114,7 @@ const tabs = computed(() => [
 
 const items = computed(() => store.listItems)
 const hasPaymentAction = computed(() => items.value.some((agreement) => agreement.can?.record_payment))
+const hasRowMenu = computed(() => items.value.some((agreement) => agreement.can?.buyer_cancel))
 const showSkeleton = computed(() => store.list.status === 'loading' && items.value.length === 0)
 // Rows from the page before stay on screen, dimmed, while the next one loads.
 const isRefreshing = computed(() => store.list.status === 'loading' && items.value.length > 0)
@@ -291,7 +314,7 @@ onBeforeUnmount(() => {
           </p>
 
           <template v-else>
-            <AgreementListHeader :action-column="hasPaymentAction" />
+            <AgreementListHeader :action-column="hasPaymentAction" :menu-column="hasRowMenu" />
             <ul
               class="divide-y divide-[#eadfce] transition-opacity dark:divide-[#3d2e28]"
               :class="{ 'pointer-events-none opacity-50': isRefreshing }"
@@ -302,9 +325,11 @@ onBeforeUnmount(() => {
                 :key="agreement.id"
                 :agreement="agreement"
                 :action-column="hasPaymentAction"
+                :menu-column="hasRowMenu"
                 copy-phone
                 @record-payment="recordPayment"
                 @set-schedule="setSchedule"
+                @buyer-cancel="buyerCancel"
               />
             </ul>
             <div
@@ -343,5 +368,6 @@ onBeforeUnmount(() => {
     <BlankTemplateDialog v-model:open="isBlankOpen" :default-delivery-days="shopDefaults.deliveryDays.value" />
     <PaymentDialogs ref="paymentDialogs" :agreement="payingAgreement" :shop="shop" @changed="onPaymentsChanged" />
     <ScheduleDialog v-model:open="isScheduleOpen" :agreement="schedulingAgreement" @saved="onPaymentsChanged" />
+    <BuyerCancelFlow ref="buyerCancelFlow" @done="onBuyerCancelled" @review="reviewPayments" />
   </main>
 </template>

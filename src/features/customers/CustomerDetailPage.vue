@@ -11,12 +11,14 @@ import AgreementListHeader from '../agreements/AgreementListHeader.vue'
 import AgreementListRow from '../agreements/AgreementListRow.vue'
 import PaymentDialogs from '../payments/PaymentDialogs.vue'
 import ScheduleDialog from '../agreements/ScheduleDialog.vue'
+import BuyerCancelFlow from '../agreements/lifecycle/BuyerCancelFlow.vue'
 import { useDocumentShop } from '../agreements/useDocumentShop'
 import { copyText } from '../agreements/lifecycle/reminderMessage'
 import { formatIsoDate } from '../payments/paymentModel'
 import { useAgreementsStore } from '../../stores/agreementsStore'
 import { showToast } from '../../composables/useToast'
 import { formatCents } from '../../lib/money'
+import { isCancelled, orderStatusBadge } from '../../lib/orders'
 import { localIsoDate } from '../../lib/receiptNumber'
 import { normalizeWarranty, warrantyLength, warrantyStatus, warrantyTimeLeft } from '../../lib/warranty'
 
@@ -81,6 +83,22 @@ function onPaymentsChanged() {
   fetchCustomer().catch(() => {})
 }
 
+// "⋯ → Buyer cancels…" on an agreement row (plan-for-review C4): the letter shows, and the
+// totals above are fetched again (the money stays paid, nothing more is owed).
+const hasRowMenu = computed(() => agreements.value.some((agreement) => agreement.can?.buyer_cancel))
+const buyerCancelFlow = useTemplateRef('buyerCancelFlow')
+
+function buyerCancel(agreement) {
+  buyerCancelFlow.value?.start(agreement)
+}
+
+async function reviewPayments(agreement) {
+  if (!agreement) return
+  payingId.value = agreement.id
+  await nextTick()
+  paymentDialogs.value?.openReview()
+}
+
 const stats = computed(() => {
   const c = customer.value
   if (!c) return []
@@ -104,6 +122,7 @@ const warranties = computed(() => {
     return {
       // One receipt can list the same product twice with the same length: the server's order tells them apart.
       key: `${item.receipt_id}-${index}`,
+      orderId: item.receipt_id,
       name: item.name,
       quantity: Number.isFinite(quantity) && quantity !== 1 ? String(quantity) : '',
       meta: t('customers.warrantyMeta', {
@@ -123,6 +142,15 @@ const warranties = computed(() => {
   }
 })
 const hasWarranties = computed(() => warranties.value.active.length + warranties.value.ended.length > 0)
+
+// Each receipt with its status as an order.
+const receipts = computed(() =>
+  (customer.value?.receipts ?? []).map((receipt) => ({
+    ...receipt,
+    badge: orderStatusBadge({ status: receipt.status, customerInfo: { deliveryService: receipt.delivery_service } }),
+    cancelled: isCancelled(receipt),
+  })),
+)
 
 function newAgreement() {
   router.push({ name: 'agreement-new', query: { buyer_name: customer.value.name, buyer_phone: customer.value.phone } })
@@ -197,15 +225,17 @@ onMounted(load)
           <h2 class="px-4 pt-4 text-sm font-semibold text-[#6b5a50] dark:text-[#b09080] sm:px-6">{{ t('customers.agreementsTitle') }}</h2>
           <p v-if="!agreements.length" class="px-4 py-6 text-sm text-[#6b5a50] dark:text-[#b09080] sm:px-6">{{ t('customers.noAgreements') }}</p>
           <template v-else>
-            <AgreementListHeader class="mt-2 border-t" :action-column="hasPaymentAction" />
+            <AgreementListHeader class="mt-2 border-t" :action-column="hasPaymentAction" :menu-column="hasRowMenu" />
             <ul class="mt-2 divide-y divide-[#eadfce] border-t border-[#eadfce] dark:divide-[#3d2e28] dark:border-[#3d2e28] md:mt-0 md:border-t-0">
               <AgreementListRow
                 v-for="agreement in agreements"
                 :key="agreement.id"
                 :agreement="agreement"
                 :action-column="hasPaymentAction"
+                :menu-column="hasRowMenu"
                 @record-payment="recordPayment"
                 @set-schedule="setSchedule"
+                @buyer-cancel="buyerCancel"
               />
             </ul>
           </template>
@@ -219,7 +249,7 @@ onMounted(load)
               <ShieldCheck class="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
               <span class="min-w-0 flex-1 basis-48">
                 <span class="block font-semibold text-black dark:text-[#f7f7f7]">{{ item.name }}<template v-if="item.quantity"> &times; {{ item.quantity }}</template></span>
-                <span class="block text-xs text-[#6b5a50] dark:text-[#b09080]">{{ item.meta }}</span>
+                <RouterLink :to="{ name: 'order', params: { id: item.orderId } }" class="block w-fit rounded-sm text-xs text-[#854836] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB22C] dark:text-[#FFB22C]">{{ item.meta }}</RouterLink>
               </span>
               <Badge tone="green" class="ml-7 max-w-full whitespace-normal rounded-xl sm:ml-0">{{ item.badge }}</Badge>
             </li>
@@ -245,7 +275,7 @@ onMounted(load)
                 <ShieldCheck class="h-4 w-4 shrink-0 text-[#a0856e]" aria-hidden="true" />
                 <span class="min-w-0 flex-1 basis-48">
                   <span class="block font-medium text-[#3d2e28] dark:text-[#d9c9bd]">{{ item.name }}<template v-if="item.quantity"> &times; {{ item.quantity }}</template></span>
-                  <span class="block text-xs text-[#6b5a50] dark:text-[#b09080]">{{ item.meta }}</span>
+                  <RouterLink :to="{ name: 'order', params: { id: item.orderId } }" class="block w-fit rounded-sm text-xs text-[#854836] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB22C] dark:text-[#FFB22C]">{{ item.meta }}</RouterLink>
                 </span>
                 <Badge tone="neutral" class="ml-7 max-w-full whitespace-normal rounded-xl sm:ml-0">{{ item.badge }}</Badge>
               </li>
@@ -255,15 +285,26 @@ onMounted(load)
 
         <Card class="mt-5 overflow-hidden">
           <h2 class="px-4 pt-4 text-sm font-semibold text-[#6b5a50] dark:text-[#b09080] sm:px-6">{{ t('customers.receiptsTitle') }}</h2>
-          <p v-if="!customer.receipts.length" class="px-4 py-6 text-sm text-[#6b5a50] dark:text-[#b09080] sm:px-6">{{ t('customers.noReceipts') }}</p>
+          <p v-if="!receipts.length" class="px-4 py-6 text-sm text-[#6b5a50] dark:text-[#b09080] sm:px-6">{{ t('customers.noReceipts') }}</p>
           <ul v-else class="mt-2 divide-y divide-[#eadfce] border-t border-[#eadfce] dark:divide-[#3d2e28] dark:border-[#3d2e28]">
-            <li v-for="receipt in customer.receipts" :key="receipt.id" class="flex items-center gap-3 px-4 py-3 text-sm sm:px-6">
+            <li
+              v-for="receipt in receipts"
+              :key="receipt.id"
+              class="relative flex items-center gap-3 px-4 py-3 text-sm transition-colors hover:bg-[#fff8ed] dark:hover:bg-[#2d2420] sm:px-6"
+              :data-customer-receipt="receipt.id"
+            >
               <FileText class="h-4 w-4 shrink-0 text-[#854836] dark:text-[#FFB22C]" aria-hidden="true" />
               <span class="min-w-0 flex-1">
-                <span class="block font-semibold text-black dark:text-[#f7f7f7]">{{ receipt.receipt_number }}</span>
+                <!-- The link covers the row. -->
+                <RouterLink
+                  :to="{ name: 'order', params: { id: receipt.id } }"
+                  class="block font-semibold text-[#854836] after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-[#FFB22C] dark:text-[#FFB22C]"
+                  >{{ receipt.receipt_number }}</RouterLink
+                >
                 <span class="block text-xs text-[#6b5a50] dark:text-[#b09080]">{{ formatIsoDate(receipt.issued_on) }}<template v-if="receipt.customer_name"> · {{ receipt.customer_name }}</template></span>
               </span>
-              <span class="shrink-0 font-semibold tabular-nums">{{ formatCents(receipt.final_total_cents ?? 0) }}</span>
+              <Badge :tone="receipt.badge.tone" data-order-status>{{ t(`orders.status.${receipt.badge.key}`) }}</Badge>
+              <span class="shrink-0 font-semibold tabular-nums" :class="{ 'line-through opacity-60': receipt.cancelled }">{{ formatCents(receipt.final_total_cents ?? 0) }}</span>
             </li>
           </ul>
         </Card>
@@ -271,5 +312,6 @@ onMounted(load)
     </div>
     <PaymentDialogs ref="paymentDialogs" :agreement="payingAgreement" :shop="shop" @changed="onPaymentsChanged" />
     <ScheduleDialog v-model:open="isScheduleOpen" :agreement="schedulingAgreement" />
+    <BuyerCancelFlow ref="buyerCancelFlow" @done="onPaymentsChanged" @review="reviewPayments" />
   </main>
 </template>

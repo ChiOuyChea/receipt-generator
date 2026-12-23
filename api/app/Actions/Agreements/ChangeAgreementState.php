@@ -3,18 +3,22 @@
 namespace App\Actions\Agreements;
 
 use App\Enums\AgreementStatus;
+use App\Enums\Permission;
 use App\Models\Agreement;
 use App\Models\User;
 use App\Support\AgreementLifecycle;
+use App\Support\CancellationLetter;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
  * The clause outcomes (plan §3.1): reminder sent, buyer replied, terminate, refund, cancel,
- * reopen, hand-over and undo. Each one locks the agreement, checks it's allowed in the current
- * state, bumps `lock_version` (so an open editor notices) and writes the activity log.
+ * buyer cancels, reopen, hand-over and undo. Each one locks the agreement, checks it's allowed
+ * in the current state, bumps `lock_version` (so an open editor notices) and writes the activity
+ * log.
  */
 final class ChangeAgreementState
 {
@@ -125,6 +129,39 @@ final class ChangeAgreementState
     }
 
     /**
+     * The buyer asked to stop (clause 3), with the cancellation letter: the payments are kept, the
+     * rest is no longer owed and the goods aren't delivered. Only for an active agreement with at
+     * least one payment (an unpaid one uses `cancel`). The letter's values are frozen in the entry.
+     */
+    public function buyerCancel(User $user, Agreement $agreement, string $requestedOn, ?string $note): Agreement
+    {
+        return $this->locked($agreement, function (Agreement $a) use ($user, $requestedOn, $note) {
+            $this->requireStatus($a, [AgreementStatus::Active], 'agreements.lifecycle.buyer_cancel_not_active');
+            if ($a->paymentCount() === 0) {
+                throw ValidationException::withMessages(['status' => __('agreements.lifecycle.buyer_cancel_no_payments')]);
+            }
+            $this->requireNotBefore($requestedOn, $a->approved_on?->toDateString(), 'requested_on');
+            $lastPayment = $a->lastPaymentOn();
+            if ($lastPayment !== null && $requestedOn < $lastPayment) {
+                throw ValidationException::withMessages(['requested_on' => __('agreements.lifecycle.buyer_cancel_before_payment', ['date' => $this->display($lastPayment)])]);
+            }
+
+            $letter = CancellationLetter::snapshot($a, $requestedOn);
+            $a->status = AgreementStatus::Cancelled;
+            $a->closed_on = $requestedOn;
+            $a->close_reason = Agreement::BUYER_REQUEST;
+            $a->close_note = $note;
+            $this->save($a, $user, CancellationLetter::EVENT, [
+                'requested_on' => $requestedOn,
+                'note' => $note,
+                'total_paid_cents' => $letter['total_paid_cents'],
+                'from' => AgreementStatus::Active->value,
+                'letter' => $letter,
+            ]);
+        });
+    }
+
+    /**
      * Back to the state the agreement would be in without the closing: Draft if it was never
      * approved, otherwise Paid in full or Active from its payments. A pending reminder is cleared,
      * so a reopened agreement isn't immediately "can terminate" again.
@@ -138,6 +175,10 @@ final class ChangeAgreementState
             // The money moved to the new agreement; undoing that isn't a reopen.
             if ($a->status === AgreementStatus::Swapped) {
                 throw ValidationException::withMessages(['status' => __('agreements.lifecycle.swap_final')]);
+            }
+            // The buyer's letter says it can't be undone: only the owner may, to fix a mistake.
+            if ($a->isBuyerCancelled() && ! $user->hasPermission(Permission::ReopenBuyerCancelled)) {
+                throw new AuthorizationException(__('agreements.lifecycle.reopen_owner_only'));
             }
 
             $closed = [

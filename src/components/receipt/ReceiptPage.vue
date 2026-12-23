@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { ChevronUp, Settings, X } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import Button from '../ui/Button.vue'
 import Toast from '../ui/Toast.vue'
 import KbdBadge from '../ui/KbdBadge.vue'
@@ -13,8 +14,8 @@ import CustomerInfoDialog from './CustomerInfoDialog.vue'
 import BusinessInfoDialog from './BusinessInfoDialog.vue'
 import ReceiptPreview from './ReceiptPreview.vue'
 import ReceiptPreviewElderly from './ReceiptPreviewElderly.vue'
-import ReceiptHistoryPanel from './ReceiptHistoryPanel.vue'
-import { usePdfGenerator } from '../../composables/usePdfGenerator'
+import OrderSavedDialog from '../../features/orders/OrderSavedDialog.vue'
+import ReceiptExporter from '../../features/orders/ReceiptExporter.vue'
 import { useReceiptHistory } from '../../composables/useReceiptHistory'
 import { useReceiptStore } from '../../stores/receiptStore'
 import { useSettingsStore } from '../../stores/settingsStore'
@@ -23,9 +24,11 @@ import { useProductsStore } from '../../stores/productsStore'
 import { useFocusTrap } from '../../composables/useFocusTrap'
 import { useScrollLock } from '../../composables/useScrollLock'
 import { parseMoneyToCents } from '../../lib/money'
+import { initialStatus, savedCustomerInfo } from '../../lib/orders'
 import { linkLinesToProducts } from '../../lib/productSales'
 import { formatCurrency } from '../../lib/utils'
 import { printedWarrantyTerms, warrantyLength } from '../../lib/warranty'
+import { errorMessage } from '../../api/errors'
 import { API_ENABLED } from '../../config'
 import { showToast as showAppToast } from '../../composables/useToast'
 import { useSessionStore } from '../../stores/sessionStore'
@@ -54,18 +57,17 @@ function openBusinessInfo(focus = '') {
 // Only the owner edits shop info in API mode (staff see it read-only).
 const canEditShop = computed(() => !API_ENABLED || session.can('shop.update'))
 const toast = shallowRef(null)
-const receiptElement = useTemplateRef('receiptElement')
+// Makes the PDF and image of saved orders.
+const exporter = useTemplateRef('exporter')
+const exporting = computed(() => exporter.value?.busy ?? '')
 
-const { isGenerating, isCopying, generatePdf, copyAsImage } = usePdfGenerator()
 const receiptHistory = useReceiptHistory()
-const { history, addEntry, deleteEntry, getUniqueProductNames } = receiptHistory
-const isHistoryOpen = shallowRef(false)
+const { addEntry, getUniqueProductNames } = receiptHistory
 const productSuggestions = computed(() => getUniqueProductNames())
 // A product's warranty follows the last sale of its name (W4).
 const warrantyAutoFill = useWarrantyAutoFill({ receipt, lastWarranties: receiptHistory.lastWarranties })
 
 // ── API mode only (receipts saved on the server, plan §5.6) ──────────────────
-const entryElement = useTemplateRef('entryElement')
 const session = API_ENABLED ? useSessionStore() : null
 const numbering = API_ENABLED ? useNextReceiptNumber(receipt) : null
 const serverFlow = API_ENABLED
@@ -73,38 +75,16 @@ const serverFlow = API_ENABLED
       receipt,
       settings,
       history: receiptHistory,
-      pdf: { generatePdf, copyAsImage },
-      getPaperConfig,
-      receiptElement,
-      entryElement,
       shop: businessInfo,
       notify: showToast,
       t,
     })
   : null
-const renderEntry = serverFlow?.renderEntry ?? shallowRef(null)
 const pendingCount = API_ENABLED ? receiptHistory.pendingCount : computed(() => 0)
 const isSyncing = shallowRef(false)
 
-const historyPanelProps = computed(() =>
-  API_ENABLED
-    ? {
-        remote: true,
-        status: receiptHistory.status.value,
-        hasMore: receiptHistory.hasMore.value,
-        loadingMore: receiptHistory.isLoadingMore.value,
-        search: receiptHistory.search.value,
-        canDelete: session.can('records.delete'),
-        busy: isGenerating.value || isCopying.value,
-      }
-    : {},
-)
-
 if (API_ENABLED) {
   onMounted(() => receiptHistory.refreshProductNames())
-  watch(isHistoryOpen, (open) => {
-    if (open) receiptHistory.refresh().catch(() => {})
-  })
 }
 
 // ── The product list (picker) ───────────────────────────────────────────────
@@ -307,61 +287,10 @@ function applyWarrantyToAll(warranty) {
   )
 }
 
-// copyAsImage falls back to the share sheet or a download when the browser can't copy images.
-// 'cancelled' (user closed the share sheet) has no entry, so no toast is shown.
-const COPY_RESULT_MESSAGES = {
-  copied: { title: 'toast.imageCopiedTitle', description: 'toast.imageCopiedDescription' },
-  shared: { title: 'toast.imageSharedTitle', description: 'toast.imageSharedDescription' },
-  downloaded: { title: 'toast.imageDownloadedTitle', description: 'toast.imageDownloadedDescription' },
-}
-
-function getPaperConfig() {
-  return {
-    widthMm: settings.paperSize.widthMm,
-    heightMm: settings.paperSize.heightMm,
-    widthPx: settings.receiptWidthPx,
-  }
-}
-
-async function copyReceiptImage() {
-  if (ticketIsEmpty()) return
-  warrantyAutoFill.flush()
-  receipt.refreshReceiptDate()
-  const productsValid = receipt.validateProducts(t)
-  const customerValid = receipt.validateCustomerInfo(t)
-
-  if (!productsValid || !customerValid) {
-    showToast({
-      title: t('toast.incompleteTitle'),
-      description: t('toast.incompleteDescription'),
-      type: 'error',
-    })
-    return
-  }
-
-  try {
-    await nextTick()
-    const result = await copyAsImage(receiptElement.value, settings.selectedTemplate, getPaperConfig(), {
-      filename: receipt.receiptNumber,
-    })
-    const messages = COPY_RESULT_MESSAGES[result]
-    if (messages) {
-      showToast({ title: t(messages.title), description: t(messages.description), type: 'success' })
-    }
-  } catch {
-    showToast({
-      title: t('toast.copyFailedTitle'),
-      description: t('toast.copyFailedDescription'),
-      type: 'error',
-    })
-  }
-}
-
 function duplicateReceipt(entry) {
   receipt.duplicateFrom(entry)
   numbering?.refresh()
   settings.selectedTemplate = entry.templateType || 'standard'
-  isHistoryOpen.value = false
   showToast({
     title: t('toast.duplicatedTitle'),
     description: t('toast.duplicatedDescription'),
@@ -385,7 +314,7 @@ function handleGlobalKeydown(e) {
     if (isPreviewOpen.value) {
       isPreviewOpen.value = false
     } else if (isDialogOpen.value) {
-      isDialogOpen.value = false
+      if (!isSaving.value) isDialogOpen.value = false
     } else if (isBusinessInfoOpen.value) {
       isBusinessInfoOpen.value = false
     } else if (sheetOpen.value) {
@@ -420,7 +349,18 @@ function openReceiptPreview() {
   isPreviewOpen.value = true
 }
 
-async function createPdf() {
+// ── Creating the order ──────────────────────────────────────────────────────
+// Create saves it and downloads nothing. The "Order saved" screen then offers its image and PDF.
+const isSaving = shallowRef(false)
+const isSavedOpen = shallowRef(false)
+// { order, queued, copied, downloaded } of the order just saved.
+const saved = shallowRef(null)
+const isChangingStatus = shallowRef(false)
+const router = useRouter()
+const canViewOrder = Boolean(router?.hasRoute('order'))
+
+async function createOrder() {
+  if (isSaving.value) return
   warrantyAutoFill.flush()
   receipt.refreshReceiptDate()
   const productsValid = receipt.validateProducts(t)
@@ -438,99 +378,80 @@ async function createPdf() {
   // From here the receipt is made as it stands: auto-fill changes nothing while it's saved.
   warrantyAutoFill.finish()
 
-  if (API_ENABLED) {
-    await createPdfOnServer()
-    return
-  }
-
+  isSaving.value = true
   try {
-    await nextTick()
-    await generatePdf(receiptElement.value, receipt.receiptNumber, settings.selectedTemplate, getPaperConfig())
-    addEntry({
+    const result = API_ENABLED ? await serverFlow.saveOrder() : saveOrderInBrowser()
+    // Refused: the message is on screen, and the form stays as it was.
+    if (!result) return
+
+    saved.value = { order: result.entry, queued: result.queued, copied: false, downloaded: false }
+    isDialogOpen.value = false
+    isSavedOpen.value = true
+    receipt.resetForNextOrder()
+    if (API_ENABLED) {
+      // The products' sales (best sellers, Recent) now count this receipt.
+      if (!result.queued) loadProducts()
+      numbering.advance({ number: result.entry.receiptNumber, queued: result.queued })
+    } else {
+      receipt.refreshReceiptNumber()
+    }
+  } finally {
+    isSaving.value = false
+  }
+}
+
+function saveOrderInBrowser() {
+  try {
+    const entry = addEntry({
       receiptNumber: receipt.receiptNumber,
       receiptDate: receipt.receiptDate,
+      receiptDateElderly: receipt.receiptDateElderly,
       issuedOn: receipt.issuedOn,
       warrantyTerms: printedWarrantyTerms(receipt.products, businessInfo.warrantyTerms),
       // A typed line named like a product counts as its sale (the server does this in API mode).
       products: linkLinesToProducts(receipt.products, productList.items),
-      customerInfo: receipt.customerInfo,
+      customerInfo: savedCustomerInfo(receipt.customerInfo),
       totals: receipt.totals,
       templateType: settings.selectedTemplate,
+      status: initialStatus(receipt.customerInfo),
     })
-    isDialogOpen.value = false
-    receipt.refreshReceiptNumber()
-    receipt.products = []
-    showToast({
-      title: t('toast.exportedTitle'),
-      description: t('toast.exportedDescription'),
-      type: 'success',
-    })
-  } catch (error) {
-    showToast({
-      title: t('toast.failedTitle'),
-      description: error instanceof Error ? error.message : t('toast.failedDescription'),
-      type: 'error',
-    })
-  }
-}
-
-// API mode: save first (the server assigns the number), then make the PDF, then reset like the
-// browser-only flow does.
-async function createPdfOnServer() {
-  const result = await serverFlow.saveAndExport()
-  if (!result) return
-
-  isDialogOpen.value = false
-  receipt.products = []
-  // The products' sales (best sellers, Recent) now count this receipt.
-  if (!result.queued) loadProducts()
-  await numbering.advance({ number: result.entry.receiptNumber, queued: result.queued })
-
-  if (result.pdfFailed) {
-    showToast(
-      { type: 'error', title: t('toast.pdfAfterSaveFailedTitle'), description: t('toast.pdfAfterSaveFailedDescription') },
-      { duration: 6000 },
-    )
-  } else if (result.queued) {
-    showToast(
-      { type: 'info', title: t('toast.savedOfflineTitle'), description: t('toast.savedOfflineDescription') },
-      { duration: 6000 },
-    )
-  } else {
-    showToast({ title: t('toast.exportedTitle'), description: t('toast.exportedDescription'), type: 'success' })
-  }
-}
-
-function deleteHistoryEntry(id) {
-  if (API_ENABLED) {
-    serverFlow.deleteEntry(id)
-    return
-  }
-  deleteEntry(id)
-}
-
-function downloadHistoryPdf(entry) {
-  serverFlow?.downloadEntryPdf(entry)
-}
-
-async function copyHistoryImage(entry) {
-  if (!serverFlow) return
-  try {
-    const messages = COPY_RESULT_MESSAGES[await serverFlow.copyEntryImage(entry)]
-    if (messages) showToast({ title: t(messages.title), description: t(messages.description), type: 'success' })
+    return { entry, queued: false }
   } catch {
-    showToast({ title: t('toast.copyFailedTitle'), description: t('toast.copyFailedDescription'), type: 'error' })
+    showToast({ title: t('toast.saveFailedTitle'), description: t('toast.saveFailedStorage'), type: 'error' })
+    return null
   }
 }
 
-function searchHistory(term) {
-  receiptHistory.setSearch?.(term).catch(() => {})
+// Notes what was done with the order on screen, unless another one was saved meanwhile.
+function updateSaved(id, changes) {
+  if (saved.value?.order.id === id) saved.value = { ...saved.value, ...changes }
 }
 
-function loadMoreHistory() {
-  receiptHistory.loadMore?.().catch(() => {
-    showToast({ type: 'error', title: t('history.loadFailed') })
-  })
+async function copySavedOrder() {
+  const { order } = saved.value
+  if (await exporter.value.copyImage(order)) updateSaved(order.id, { copied: true })
+}
+
+async function downloadSavedOrder() {
+  const { order } = saved.value
+  if (await exporter.value.downloadPdf(order)) updateSaved(order.id, { downloaded: true })
+}
+
+// "Not picked up yet", and back.
+async function setSavedOrderStatus(status) {
+  const { order } = saved.value
+  isChangingStatus.value = true
+  try {
+    updateSaved(order.id, { order: await receiptHistory.setStatus(order.id, status) })
+  } catch (error) {
+    showToast({ title: t('orders.statusFailed'), description: API_ENABLED ? errorMessage(error, t) : t('toast.saveFailedStorage'), type: 'error' })
+  } finally {
+    isChangingStatus.value = false
+  }
+}
+
+function viewSavedOrder() {
+  router.push({ name: 'order', params: { id: saved.value.order.id } })
 }
 
 // Sends receipts saved on this device while offline (also retries ones the server refused).
@@ -551,9 +472,9 @@ async function syncPendingReceipts() {
   }
 }
 
-function openHistory() {
+function openOrders() {
   closeSheet()
-  isHistoryOpen.value = true
+  router.push({ name: 'orders' })
 }
 </script>
 
@@ -598,8 +519,7 @@ function openHistory() {
             :auto-filled-ids="warrantyAutoFill.filledIds.value"
             :pending-count="pendingCount"
             :is-syncing="isSyncing"
-            :is-copying="isCopying"
-            :is-generating="isGenerating"
+            :is-saving="isSaving"
             :can-edit-shop="canEditShop"
             :has-content="hasContent"
             @add-custom="addProduct"
@@ -610,8 +530,7 @@ function openHistory() {
             @save-to-products="saveLineToProducts"
             @start-over="resetProducts"
             @preview="openReceiptPreview"
-            @copy-image="copyReceiptImage"
-            @history="openHistory"
+            @orders="openOrders"
             @continue="continueToCustomerInfo"
             @sync="syncPendingReceipts"
             @add-terms="openBusinessInfo('warrantyTerms')"
@@ -640,73 +559,31 @@ function openHistory() {
       </div>
     </div>
 
-    <div class="pointer-events-none fixed left-[-10000px] top-0" aria-hidden="true">
-      <div ref="receiptElement">
-        <ReceiptPreview
-          v-if="settings.selectedTemplate === 'standard'"
-          :products="receipt.products"
-          :customer-info="receipt.customerInfo"
-          :totals="receipt.totals"
-          :receipt-number="receipt.receiptNumber"
-          :receipt-date="receipt.receiptDate"
-          :issued-on="receipt.issuedOn"
-          :warranty-terms="businessInfo.warrantyTerms"
-          :receipt-width="settings.receiptWidthPx"
-        />
-        <ReceiptPreviewElderly
-          v-else
-          :products="receipt.products"
-          :customer-info="receipt.customerInfo"
-          :totals="receipt.totals"
-          :receipt-number="receipt.receiptNumber"
-          :receipt-date="receipt.receiptDateElderly"
-          :issued-on="receipt.issuedOn"
-          :warranty-terms="businessInfo.warrantyTerms"
-          :receipt-width="settings.receiptWidthPx"
-        />
-      </div>
-    </div>
-
-    <!-- API mode: a past receipt is rendered here to download its PDF or copy it again. -->
-    <div v-if="API_ENABLED" class="pointer-events-none fixed left-[-10000px] top-0" aria-hidden="true">
-      <div ref="entryElement">
-        <template v-if="renderEntry">
-          <ReceiptPreview
-            v-if="renderEntry.templateType !== 'elderly'"
-            :products="renderEntry.products"
-            :customer-info="renderEntry.customerInfo"
-            :totals="renderEntry.totals"
-            :receipt-number="renderEntry.receiptNumber"
-            :receipt-date="renderEntry.receiptDate"
-            :issued-on="renderEntry.issuedOn || ''"
-            :warranty-terms="renderEntry.warrantyTerms || ''"
-            :receipt-width="settings.receiptWidthPx"
-          />
-          <ReceiptPreviewElderly
-            v-else
-            :products="renderEntry.products"
-            :customer-info="renderEntry.customerInfo"
-            :totals="renderEntry.totals"
-            :receipt-number="renderEntry.receiptNumber"
-            :receipt-date="renderEntry.receiptDateElderly || renderEntry.receiptDate"
-            :issued-on="renderEntry.issuedOn || ''"
-            :warranty-terms="renderEntry.warrantyTerms || ''"
-            :receipt-width="settings.receiptWidthPx"
-          />
-        </template>
-      </div>
-    </div>
+    <ReceiptExporter ref="exporter" :notify="showToast" />
 
     <CustomerInfoDialog
       v-model:open="isDialogOpen"
       v-model:customer-info="receipt.customerInfo"
       :errors="receipt.customerErrors"
-      :is-generating="isGenerating"
-      :is-copying="isCopying"
+      :is-saving="isSaving"
       :final-total="formatCurrency(receipt.finalTotal)"
-      @create-pdf="createPdf"
+      @create="createOrder"
       @preview="openReceiptPreview"
-      @copy-image="copyReceiptImage"
+    />
+
+    <OrderSavedDialog
+      v-model:open="isSavedOpen"
+      :order="saved?.order"
+      :queued="saved?.queued"
+      :copied="saved?.copied"
+      :downloaded="saved?.downloaded"
+      :busy="exporting"
+      :changing-status="isChangingStatus"
+      :can-view="canViewOrder"
+      @copy-image="copySavedOrder"
+      @download-pdf="downloadSavedOrder"
+      @set-status="setSavedOrderStatus"
+      @view="viewSavedOrder"
     />
 
     <BusinessInfoDialog v-model:open="isBusinessInfoOpen" :focus="businessInfoFocus" />
@@ -720,19 +597,6 @@ function openHistory() {
       :can-hide="false"
       @saved="onProductSaved"
       @open-product="openExistingProduct"
-    />
-
-    <ReceiptHistoryPanel
-      v-model:open="isHistoryOpen"
-      :history="history"
-      v-bind="historyPanelProps"
-      @duplicate="duplicateReceipt"
-      @delete="deleteHistoryEntry"
-      @search="searchHistory"
-      @load-more="loadMoreHistory"
-      @download-pdf="downloadHistoryPdf"
-      @copy-image="copyHistoryImage"
-      @retry-sync="syncPendingReceipts"
     />
 
     <Teleport to="body">

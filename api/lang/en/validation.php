@@ -242,6 +242,7 @@ return [
         'delivery_days' => 'delivery days',
         'internal_note' => 'internal note',
         'approved_on' => 'approval date',
+        'requested_on' => 'date the buyer asked',
         'consent' => 'buyer agreement',
         'amount_khr' => 'riel amount',
         'first_payment.amount_khr' => 'riel amount',

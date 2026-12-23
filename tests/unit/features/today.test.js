@@ -337,6 +337,8 @@ async function mountWith(component, { user = OWNER, path = '/' } = {}) {
     routes: [
       { path: '/', name: 'today', component: { template: '<div />' } },
       { path: '/receipts', name: 'receipts', component: { template: '<div />' } },
+      { path: '/orders', name: 'orders', component: { template: '<div />' } },
+      { path: '/orders/:id', name: 'order', component: { template: '<div />' } },
       { path: '/products', name: 'products', component: { template: '<div />' } },
       { path: '/agreements', name: 'agreements', component: { template: '<div />' } },
       { path: '/agreements/new', name: 'agreement-new', component: { template: '<div />' } },
@@ -360,7 +362,7 @@ describe('the top bar', () => {
     expect(wrapper.get('[data-today-badge]').text()).toBe('99+')
     expect(links[0].attributes('aria-label')).toBe('Today, 120 payments to confirm')
     expect(links[0].attributes('aria-current')).toBe('page')
-    expect(links.map((link) => link.text().replace(/\d+\+?$/, '').trim())).toEqual(['Today', 'Receipts', 'Products', 'Agreements', 'Customers'])
+    expect(links.map((link) => link.text().replace(/\d+\+?$/, '').trim())).toEqual(['Today', 'Receipts', 'Order Histories', 'Products', 'Agreements', 'Customers'])
     wrapper.unmount()
   })
 
@@ -385,6 +387,24 @@ describe('the Today page', () => {
     expect(wrapper.get('[data-follow-up]').text()).toContain('AGR-0009 · Kosal')
     expect(wrapper.get('[data-other-days]').text()).toContain('4 payments from other days ($800.00)')
     expect(wrapper.get('[data-timeline]').text()).toContain('R-2026-0042')
+    wrapper.unmount()
+  })
+
+  it('links each receipt to its order, and lists a cancelled one without counting it', async () => {
+    const day = apiDay()
+    const [receipt] = day.receipts
+    day.receipts = [{ ...receipt, status: 'open', delivery_service: 'jalat' }, { ...receipt, id: 'r2', receipt_number: 'R-2026-0043', status: 'cancelled' }]
+    dayApi.get.mockResolvedValue(day)
+    const { wrapper } = await mountWith(TodayPage)
+    const row = (id) => wrapper.get(`[data-day-receipt="${id}"]`)
+    expect(row('r1').get('a').attributes('href')).toBe('/orders/r1')
+    expect(row('r1').get('[data-order-status]').text()).toBe('To deliver')
+    expect(row('r2').get('[data-order-status]').text()).toBe('Cancelled')
+    expect(row('r2').find('.line-through').exists()).toBe(true)
+    expect(row('r1').element.closest('section').querySelector('h2').textContent.replace(/\s+/g, ' ').trim()).toBe('Receipts 1')
+    const link = wrapper.get('[data-timeline-item="receipt-r2"] a')
+    expect(link.attributes('href')).toBe('/orders/r2')
+    expect(link.text()).toContain('Cancelled')
     wrapper.unmount()
   })
 
@@ -441,6 +461,16 @@ describe('the Today page', () => {
     expect(wrapper.find('[data-other-days]').exists()).toBe(false)
     expect(wrapper.get('[data-total="to-confirm"]').text()).toContain('The owner checks these.')
     wrapper.unmount()
+  })
+
+  it('drops a refresh still waiting when the screen is left', async () => {
+    dayApi.get.mockResolvedValue(apiDay())
+    const { wrapper } = await mountWith(TodayPage)
+    useDayStore().refreshSoon(20)
+    wrapper.unmount()
+    const calls = dayApi.get.mock.calls.length
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(dayApi.get.mock.calls.length).toBe(calls)
   })
 
   it('opens the day in the link, and steps back and forward', async () => {

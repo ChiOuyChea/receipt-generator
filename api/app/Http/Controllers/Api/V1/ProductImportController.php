@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Products\ImportProductsRequest;
 use App\Http\Resources\ProductResource;
 use App\Models\Product;
+use App\Models\Receipt;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -20,7 +21,7 @@ class ProductImportController extends Controller
     public const MAX_NAMES = 2000;
 
     /**
-     * Each name on past receipts' lines not linked to a product yet, receipts in the Trash left out:
+     * Each name on past receipts' lines not linked to a product yet, receipts in the Trash and cancelled orders left out:
      * how many sold, on how many lines, the latest receipt date, and the price and warranty of its
      * latest sale. Spelled exactly as typed: the app groups spellings that differ only in capitals
      * or spaces. Most sold first.
@@ -30,6 +31,7 @@ class ProductImportController extends Controller
         $lines = fn () => DB::table('receipt_items')
             ->join('receipts', 'receipts.id', '=', 'receipt_items.receipt_id')
             ->whereNull('receipts.deleted_at')
+            ->where('receipts.status', '<>', Receipt::STATUS_CANCELLED)
             ->whereNull('receipt_items.product_id')
             ->where('receipt_items.name', '<>', '');
 

@@ -125,6 +125,8 @@ class Product extends Model
         $sales = fn () => DB::table('receipt_items')
             ->join('receipts', 'receipts.id', '=', 'receipt_items.receipt_id')
             ->whereNull('receipts.deleted_at')
+            // A cancelled order isn't a sale.
+            ->where('receipts.status', '<>', Receipt::STATUS_CANCELLED)
             ->whereColumn('receipt_items.product_id', 'products.id');
         $since = today()->subDays(self::RECENT_DAYS - 1)->toDateString();
 

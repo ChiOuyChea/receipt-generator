@@ -17,9 +17,11 @@ import {
   ReceiptText,
   Repeat,
   RotateCcw,
+  Send,
   ShieldCheck,
   Trash2,
   Undo2,
+  UserX,
   XCircle,
 } from 'lucide-vue-next'
 import Button from '../../components/ui/Button.vue'
@@ -37,7 +39,9 @@ import ApproveAgreementDialog from './ApproveAgreementDialog.vue'
 import DocumentShareActions from './DocumentShareActions.vue'
 import ScaledDocument from './ScaledDocument.vue'
 import { useDocumentShop } from './useDocumentShop'
+import { hasReceipt, isBuyerCancelled } from './agreementModel'
 import BuyerLinkDialog from './BuyerLinkDialog.vue'
+import CancellationLetterDialog from './lifecycle/CancellationLetterDialog.vue'
 import LifecycleDialogs from './lifecycle/LifecycleDialogs.vue'
 import LifecyclePanel from './lifecycle/LifecyclePanel.vue'
 import ScheduleDialog from './ScheduleDialog.vue'
@@ -75,6 +79,8 @@ const paymentDialogs = useTemplateRef('paymentDialogs')
 const lifecycleDialogs = useTemplateRef('lifecycleDialogs')
 const isReplaceReceiptOpen = shallowRef(false)
 const isBuyerLinkOpen = shallowRef(false)
+// Buyer cancels: the letter, right after saving ("Cancellation recorded") or again later.
+const letterDialog = shallowRef({ open: false, fresh: false })
 
 const loadState = shallowRef(store.byId[props.id] ? 'ready' : 'loading')
 const tab = shallowRef(store.byId[props.id] && store.byId[props.id].status !== 'draft' ? 'payments' : 'document')
@@ -97,6 +103,8 @@ const subtitle = computed(() => [agreement.value?.model, agreement.value?.buyerN
 const payments = computed(() => paymentsStore.itemsFor(props.id))
 const isClosed = computed(() => ['terminated', 'refunded', 'cancelled', 'swapped'].includes(agreement.value?.status))
 const handedOver = computed(() => agreement.value?.status === 'paid' && Boolean(agreement.value?.handedOverOn))
+// Buyer cancels: sending the letter is the next step; Reopen (owner, for mistakes) stays in the panel.
+const buyerCancelled = computed(() => isBuyerCancelled(agreement.value))
 
 // The ⋯ menu: the clause outcomes this state allows (the main one is a button instead).
 const menuItems = computed(() => {
@@ -106,6 +114,7 @@ const menuItems = computed(() => {
     can.buyer_replied && { step: 'replied', label: t('lifecycle.actions.buyerReplied'), icon: MessageSquareReply },
     can.undo_hand_over && { step: 'undoHandOver', label: t('lifecycle.actions.undoHandOver'), icon: PackageX },
     can.refund && { step: 'refund', label: t('lifecycle.actions.refund'), icon: RotateCcw },
+    can.buyer_cancel && { step: 'buyerCancel', label: t('lifecycle.actions.buyerCancel'), icon: UserX, danger: true },
     can.terminate && { step: 'terminate', label: t('lifecycle.actions.terminate'), icon: Ban, danger: true },
     can.swap && { step: 'swap', label: t('lifecycle.actions.swap'), icon: Repeat },
     can.cancel && { step: 'cancel', label: t('lifecycle.actions.cancel'), icon: XCircle, danger: true },
@@ -128,8 +137,8 @@ const details = computed(() => {
     [t('agreements.approve.seller'), [a.sellerName, a.sellerPhone].filter(Boolean).join(' · ') || '—'],
     ...(a.approvedOn ? [[t('agreements.detail.approved'), `${date(a.approvedOn)}${a.approvedBy ? ` · ${a.approvedBy}` : ''}`]] : []),
     ...(a.handedOverOn ? [[t('lifecycle.details.handedOver'), `${date(a.handedOverOn)}${a.handedOverBy ? ` · ${a.handedOverBy}` : ''}`]] : []),
-    ...(a.receipt ? [[t('lifecycle.details.receipt'), a.receipt.number]] : []),
-    ...(a.swappedFrom ? [[t('lifecycle.details.swappedFrom'), a.swappedFrom.number, { name: 'agreement', params: { id: a.swappedFrom.id } }]] : []),
+    ...(a.receipt ? [[t('lifecycle.details.receipt'), hasReceipt(a) ? a.receipt.number : `${a.receipt.number} · ${t('orders.status.cancelled')}`, { name: 'order', params: { id: a.receipt.id } }, t('orders.saved.view')]] : []),
+    ...(a.swappedFrom ? [[t('lifecycle.details.swappedFrom'), a.swappedFrom.number, { name: 'agreement', params: { id: a.swappedFrom.id } }, t('lifecycle.actions.openAgreement', { number: a.swappedFrom.number })]] : []),
     [t('agreements.detail.created'), `${formatRelativeTime(a.createdAt, locale.value)}${a.createdBy ? ` · ${a.createdBy}` : ''}`],
   ]
 })
@@ -266,6 +275,8 @@ function onPanelAction(action) {
   else if (action === 'copy-reminder') copyReminder()
   else if (action === 'share-confirmation') shareLastConfirmation()
   else if (action === 'create-receipt') startReceipt()
+  else if (action === 'open-order') router.push({ name: 'order', params: { id: agreement.value.receipt.id } })
+  else if (action === 'share-letter') letterDialog.value = { open: true, fresh: false }
   else if (action === 'open-swapped' && agreement.value?.swappedTo) router.push({ name: 'agreement', params: { id: agreement.value.swappedTo.id } })
 }
 
@@ -277,6 +288,13 @@ function onLifecycleDone({ step, agreement: updated, createReceipt }) {
     return
   }
   if (tab.value === 'activity') loadActivity()
+  // A new state can lock or unlock the payments: reload their actions (edit, delete) to match.
+  if (paymentsStore.statusFor(props.id) !== 'idle') paymentsStore.fetch(props.id).catch(() => {})
+  if (step === 'buyerCancel') {
+    // The sheet says it's recorded, with the letter ready to send.
+    letterDialog.value = { open: true, fresh: true }
+    return
+  }
   if (step === 'handOver' && createReceipt) {
     // The hand-over dialog already warned about replacing the receipt draft.
     startReceipt({ confirmReplace: false })
@@ -493,9 +511,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               <PackageCheck class="h-4 w-4" aria-hidden="true" />
               {{ t('lifecycle.actions.handOver') }}
             </Button>
-            <Button v-else-if="handedOver && !agreement.receipt" @click="startReceipt()">
+            <Button v-else-if="handedOver && !hasReceipt(agreement)" @click="startReceipt()">
               <ReceiptText class="h-4 w-4" aria-hidden="true" />
               {{ t('lifecycle.actions.createReceipt') }}
+            </Button>
+            <Button v-else-if="buyerCancelled && agreement.buyerCancellation" @click="letterDialog = { open: true, fresh: false }">
+              <Send class="h-4 w-4" aria-hidden="true" />
+              {{ t('lifecycle.actions.shareLetter') }}
             </Button>
             <Button v-else-if="isClosed && agreement.can.reopen" @click="lifecycleDialogs?.openStep('reopen')">
               <RotateCcw class="h-4 w-4" aria-hidden="true" />
@@ -549,7 +571,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           <Card class="h-fit p-5">
             <h2 class="text-sm font-semibold text-[#6b5a50] dark:text-[#b09080]">{{ t('agreements.detail.details') }}</h2>
             <dl class="mt-3 space-y-3 text-sm">
-              <div v-for="[label, value, to] in details" :key="label">
+              <div v-for="[label, value, to, linkText] in details" :key="label">
                 <dt class="text-xs text-[#a0856e] dark:text-[#7a6050]">{{ label }}</dt>
                 <dd class="mt-0.5 font-medium text-black dark:text-[#f7f7f7]">
                   {{ value }}
@@ -558,7 +580,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
                     :to="to"
                     class="ml-1 whitespace-nowrap text-xs font-semibold text-[#854836] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB22C] dark:text-[#FFB22C]"
                   >
-                    {{ t('customers.viewCustomer') }}
+                    {{ linkText ?? t('customers.viewCustomer') }}
                   </RouterLink>
                 </dd>
               </div>
@@ -605,6 +627,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     <ApproveAgreementDialog v-model:open="isApproveOpen" :agreement="agreement" @approved="onApproved" />
     <PaymentDialogs ref="paymentDialogs" :agreement="agreement" :shop="shop" @changed="onPaymentsChanged" />
     <LifecycleDialogs ref="lifecycleDialogs" :agreement="agreement" @done="onLifecycleDone" @review="paymentDialogs?.openReview()" />
+    <CancellationLetterDialog
+      :open="letterDialog.open"
+      :agreement="agreement"
+      :fresh="letterDialog.fresh"
+      @update:open="(value) => (letterDialog = { ...letterDialog, open: value })"
+    />
     <BuyerLinkDialog v-model:open="isBuyerLinkOpen" :agreement="agreement" @changed="onPaymentsChanged" />
     <ScheduleDialog v-model:open="isScheduleOpen" :agreement="agreement" @saved="onPaymentsChanged" />
     <ConfirmDialog

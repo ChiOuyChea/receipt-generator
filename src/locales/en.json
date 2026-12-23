@@ -15,7 +15,7 @@
     "continue": "Continue",
     "preview": "Preview receipt",
     "previewTitle": "Receipt preview",
-    "previewDescription": "Review the receipt before creating the PDF.",
+    "previewDescription": "Review the receipt before creating the order.",
     "closePreview": "Close preview",
     "draftSaved": "Draft saved",
     "resetProducts": "Reset Products"
@@ -96,8 +96,8 @@
     "done": "Done"
   },
   "dialog": {
-    "title": "Delivery information",
-    "description": "Complete the receipt details before exporting the PDF.",
+    "title": "Order details",
+    "description": "Choose how the buyer gets it, then create the order.",
     "close": "Close dialog",
     "customerName": "Customer Name",
     "optional": "Optional",
@@ -113,7 +113,9 @@
     "notes": "Notes / Remarks",
     "notesPlaceholder": "Add notes or special remarks for this receipt",
     "copyImage": "Copy Image",
-    "createPdf": "Create PDF"
+    "phoneNumberOptional": "Phone Number (optional)",
+    "create": "Create",
+    "saving": "Saving…"
   },
   "validation": {
     "productRequired": "Product name is required.",
@@ -140,9 +142,7 @@
     "checkProductsTitle": "Check product details",
     "checkProductsDescription": "Fix the highlighted rows before continuing.",
     "incompleteTitle": "Please complete required fields",
-    "incompleteDescription": "Resolve the highlighted fields before generating the PDF.",
-    "exportedTitle": "Receipt exported successfully",
-    "exportedDescription": "The form was reset and a new receipt is ready.",
+    "incompleteDescription": "Fix the highlighted fields before creating the order.",
     "failedTitle": "PDF generation failed",
     "failedDescription": "Try again with fewer or shorter receipt items.",
     "imageCopiedTitle": "Image copied",
@@ -156,10 +156,7 @@
     "duplicatedTitle": "Receipt duplicated",
     "duplicatedDescription": "The form has been pre-filled from the selected receipt.",
     "saveFailedTitle": "Couldn't save the receipt",
-    "savedOfflineTitle": "Saved on this device",
-    "savedOfflineDescription": "You're offline. The PDF is ready, and the receipt will sync when the connection is back.",
-    "pdfAfterSaveFailedTitle": "Receipt saved, but the PDF wasn't created",
-    "pdfAfterSaveFailedDescription": "Open History to download the PDF again."
+    "saveFailedStorage": "This browser's storage is full. Delete some old receipts, then try again."
   },
   "pdf": {
     "shopName": "ChiOuy",
@@ -182,7 +179,8 @@
     "services": {
       "vireakbutham": "Vireak Buntham",
       "jalat": "Jalat",
-      "d2d": "D2D"
+      "d2d": "D2D",
+      "pickup": "Self pickup"
     },
     "thanks": "Thank you for your purchase.",
     "contact": "For questions about this receipt, contact 017 685 141.",
@@ -215,19 +213,9 @@
     "characterCount": "{count}/{max}"
   },
   "history": {
-    "title": "Receipt History",
-    "description": "View and manage your previously created receipts.",
-    "empty": "No receipts yet. Create a receipt to see it here.",
-    "viewDetails": "View",
     "duplicate": "Duplicate",
     "delete": "Delete",
-    "close": "Close",
-    "createdAt": "Created",
-    "searchLabel": "Search receipts",
     "searchPlaceholder": "Search by number, customer or phone",
-    "noMatches": "No receipts match “{query}”.",
-    "loadMore": "Load more",
-    "loadFailed": "Couldn't load receipts.",
     "retry": "Try again",
     "by": "by {name}",
     "pending": "Waiting to sync",
@@ -282,7 +270,8 @@
     "todayBadge": "Today, {count} payment to confirm | Today, {count} payments to confirm",
     "sections": "Sections",
     "receipt": "Receipt",
-    "products": "Products"
+    "products": "Products",
+    "orders": "Order Histories"
   },
   "auth": {
     "title": "Sign in",
@@ -595,6 +584,7 @@
       "terminated": "{name} terminated it: {reason} ({date})",
       "refunded": "{name} recorded a refund of {amount} ({date})",
       "cancelled": "{name} cancelled it",
+      "buyer_cancelled": "{name} cancelled it at the buyer's request (asked {date}) · {amount} kept",
       "reopened": "{name} reopened it → {to}",
       "handed_over": "{name} marked the goods handed over ({date})",
       "hand_over_undone": "{name} undid the hand-over",
@@ -705,6 +695,7 @@
       "paid": "Paid",
       "paidSoFar": "Paid so far",
       "remaining": "Remaining",
+      "notOwed": "Not owed",
       "progressLabel": "Paid so far",
       "progressText": "{paid} of {total}",
       "noPayments": "No payments yet",
@@ -818,6 +809,7 @@
       "warning": {
         "handOver": "{count} payment ({amount}) hasn't been confirmed yet. Check the money before handing over. | {count} payments ({amount}) haven't been confirmed yet. Check the money before handing over.",
         "refund": "{count} payment ({amount}) hasn't been confirmed yet. Check the money before refunding. | {count} payments ({amount}) haven't been confirmed yet. Check the money before refunding.",
+        "buyerCancel": "{count} payment ({amount}) hasn't been confirmed yet. The letter counts it as paid. | {count} payments ({amount}) haven't been confirmed yet. The letter counts them as paid.",
         "askOwner": "Ask the owner to confirm."
       }
     },
@@ -866,6 +858,7 @@
     "reasons": {
       "inactivity": "No payment or reply (clause 4)",
       "buyer_withdrew": "Buyer withdrew (clause 3)",
+      "buyer_request": "Buyer's request",
       "seller_refund": "Seller refunded (clause 5)",
       "cancelled": "Cancelled",
       "swapped": "Model swap (clause 5)"
@@ -878,6 +871,8 @@
       "terminate": "Terminate…",
       "refund": "Refund (clause 5)…",
       "cancel": "Cancel agreement…",
+      "buyerCancel": "Buyer cancels…",
+      "shareLetter": "Share letter",
       "reopen": "Reopen…",
       "handOver": "Mark handed over",
       "undoHandOver": "Undo hand-over",
@@ -896,6 +891,7 @@
       "handedOverLabel": "Handed over",
       "handedOver": "Handed over on {date} by {name}",
       "receiptLinked": "Receipt {number} was made for it.",
+      "receiptCancelled": "Receipt {number} was cancelled. Create a new one to charge the delivery fee.",
       "noReceipt": "No receipt yet: create one to charge the delivery fee.",
       "closedLabel": "Closed",
       "closed": {
@@ -906,7 +902,8 @@
       "refundLine": "Refunded {amount}{method}",
       "swappedTo": "Swapped to {number} on {date}",
       "swappedText": "The buyer moved to another model (clause 5); the money paid went with them.",
-      "swapRefund": "Difference refunded: {amount}{method}"
+      "swapRefund": "Difference refunded: {amount}{method}",
+      "buyerCancelText": "{paid} paid is kept, not refunded · goods not delivered"
     },
     "dialogs": {
       "back": "Back",
@@ -937,10 +934,29 @@
         "description": "It moves to Closed. Nothing has been paid, so there's nothing to refund. You can reopen it later.",
         "submit": "Cancel agreement"
       },
+      "buyerCancel": {
+        "title": "Buyer cancels {number}?",
+        "description": "Use this when the buyer asks to stop. The agreement closes, and you send them the letter.",
+        "paidText": "Kept, not refunded (clause 3)",
+        "leftLabel": "Left to pay",
+        "leftText": "The buyer no longer owes it",
+        "goodsLabel": "Goods",
+        "goodsText": "Not delivered",
+        "dateHint": "Today by default. It can't be before {date}, the last payment.",
+        "preview": "What the buyer gets",
+        "previewHint": "Follows the date",
+        "confirm": "I understand: {paid} is not refunded, the goods won't be delivered, and the buyer is told this can't be undone.",
+        "submit": "Cancel at buyer's request",
+        "keep": "Keep agreement",
+        "useInstead": "Buyer asked to cancel? Use Buyer cancels to send them the letter.",
+        "useInsteadAction": "Use Buyer cancels"
+      },
       "reopen": {
         "title": "Reopen {number}",
         "description": "It goes back to {to}. The reason is kept in the activity log.",
-        "submit": "Reopen"
+        "submit": "Reopen",
+        "buyerCancelled": "The buyer got a letter saying this cancellation can't be undone. Reopen only to fix a mistake.",
+        "mistakePlaceholder": "e.g. Cancelled the wrong agreement"
       },
       "handOver": {
         "title": "Mark {number} handed over",
@@ -974,18 +990,21 @@
         "replied": "Replied on",
         "terminate": "Ended on",
         "refund": "Refunded on",
-        "handOver": "Handed over on"
+        "handOver": "Handed over on",
+        "buyerCancel": "Date the buyer asked"
       },
       "reopenReason": "Why reopen it?",
       "reopenPlaceholder": "e.g. The buyer paid after all and wants to continue",
       "note": "Note",
+      "teamNote": "Team note (never on the letter)",
       "notePlaceholder": {
         "replied": "e.g. Will pay on Friday",
         "terminate": "e.g. No answer on phone or Telegram",
         "refund": "e.g. Model discontinued",
         "cancel": "e.g. Buyer chose another model",
         "handOver": "e.g. Picked up in store",
-        "swap": "e.g. Out of stock, buyer chose the X4"
+        "swap": "e.g. Out of stock, buyer chose the X4",
+        "buyerCancel": "e.g. Moving to Siem Reap, asked on Telegram"
       },
       "newModel": "New model",
       "newPrice": "New total price",
@@ -996,7 +1015,7 @@
       "reminderCopiedHint": "Paste it into Telegram or SMS, then mark it sent.",
       "copyFailed": "Couldn't copy the message.",
       "receiptFilled": "Receipt filled in from {number}",
-      "receiptFilledHint": "Add the delivery fee and address, then Create PDF.",
+      "receiptFilledHint": "Add the delivery fee and address, then press Create.",
       "reminder": "Reminder marked sent",
       "replied": "Reply saved: the clock restarts",
       "terminate": "{number} terminated",
@@ -1008,6 +1027,22 @@
       "swap": "{number} created · {amount} carried over"
     },
     "receiptNote": "Paid in installments · {number}",
+    "letter": {
+      "recordedTitle": "Cancellation recorded",
+      "title": "Cancellation letter · {number}",
+      "recordedDescription": "Send this letter to {name}. You can share it again later from the agreement page.",
+      "description": "The letter for {name}, with the amounts as they were when the cancellation was recorded.",
+      "recordedLine": "{number} is now Cancelled (buyer's request). {paid} kept · payments locked.",
+      "copyText": "Copy text",
+      "textCopied": "Letter text copied",
+      "textCopiedHint": "The same words as the image, as one chat message.",
+      "filePart": "cancellation"
+    },
+    "rowMenu": {
+      "label": "More for {number}",
+      "open": "Open agreement",
+      "buyerCancelHint": "Close it at the buyer's request and send the cancellation letter"
+    },
     "replaceReceipt": {
       "title": "Replace the receipt you are working on?",
       "description": "The receipt page has a receipt in progress. It will be replaced by one filled in from this agreement.",
@@ -1223,7 +1258,8 @@
       "active": "Paying · {percent}% paid",
       "paid": "Paid in full on {date} · delivery by {due}",
       "handedOver": "Handed over on {date}. Thank you!",
-      "closed": "{status} on {date}"
+      "closed": "{status} on {date}",
+      "buyerCancelled": "Cancelled at your request on {date}"
     },
     "notFoundTitle": "This link is no longer active",
     "notFoundText": "Ask the shop for a new link.",
@@ -1233,7 +1269,9 @@
     "paymentsTitle": "Payments ({count})",
     "leftAfter": "{amount} left after",
     "agreementTitle": "Agreement",
-    "footer": "Kept up to date by {shop}. Save this link to check your balance any time."
+    "letterTitle": "Cancellation letter",
+    "footer": "Kept up to date by {shop}. Save this link to check your balance any time.",
+    "footerCancelled": "From {shop}. Keep this letter for your records."
   },
   "schedule": {
     "label": "Payment schedule",
@@ -1631,5 +1669,92 @@
     "cancel": "Cancel",
     "submit": "Import 1 product | Import {count} products",
     "submitLinks": "Count their sales"
+  },
+  "orders": {
+    "status": {
+      "toDeliver": "To deliver",
+      "readyForPickup": "Ready for pickup",
+      "completed": "Completed",
+      "cancelled": "Cancelled"
+    },
+    "statusFailed": "Couldn't change the status",
+    "saved": {
+      "title": "Order saved",
+      "queued": "You're offline. The order is saved on this device and will sync when the connection is back. You can still send its receipt.",
+      "customer": "Customer",
+      "delivery": "Delivery",
+      "status": "Status",
+      "total": "Total",
+      "copied": "Image copied",
+      "pdf": "Download PDF",
+      "view": "View order",
+      "newReceipt": "New receipt",
+      "notPickedUp": "Not picked up yet",
+      "pickedUp": "Picked up"
+    },
+    "list": {
+      "title": "Order Histories",
+      "description": "Every order you've created. Open one to see its receipt.",
+      "localDescription": "The orders made in this browser. It keeps the last 50.",
+      "all": "All",
+      "searchLabel": "Search orders",
+      "dateLabel": "Date",
+      "date": {
+        "all": "Any date",
+        "today": "Today",
+        "yesterday": "Yesterday",
+        "week": "This week",
+        "month": "This month",
+        "range": "Choose dates…"
+      },
+      "allDelivery": "All delivery",
+      "from": "From",
+      "to": "To",
+      "count": "{count} order | {count} orders",
+      "cancelledLeftOut": "Cancelled orders not counted",
+      "noMatches": "No orders match these filters",
+      "emptyTab": "No orders here right now",
+      "emptyTitle": "No orders yet",
+      "emptyDescription": "Orders you create show up here.",
+      "clear": "Clear filters",
+      "loadFailed": "Couldn't load the orders.",
+      "completeOrder": "Mark {number} completed",
+      "copyOrder": "Copy image of {number}",
+      "pdfOrder": "Download PDF of {number}",
+      "columns": {
+        "order": "Order"
+      }
+    },
+    "detail": {
+      "items": "Items",
+      "receipt": "Receipt",
+      "complete": "Mark completed",
+      "cancel": "Cancel order",
+      "reopen": "Reopen order",
+      "keep": "Keep order",
+      "cancelTitle": "Cancel this order?",
+      "cancelDescription": "It stays in the list but no longer counts in totals or product sales. You can reopen it.",
+      "changedBy": "Changed by {name}, {when}",
+      "changed": "Changed {when}",
+      "waiting": "This order is saved on this device and will sync when the connection is back. Its status can be changed after that.",
+      "agreement": "View agreement",
+      "notFound": "This order doesn't exist, or it was deleted.",
+      "loadFailed": "Couldn't load this order.",
+      "replaceTitle": "Replace the receipt you started?",
+      "replaceDescription": "The receipt screen has a receipt that isn't saved. This order's details will replace it.",
+      "replace": "Replace it",
+      "discardTitle": "Delete this unsent order?",
+      "discardDescription": "It hasn't reached the server yet, so it can't be brought back."
+    },
+    "sync": {
+      "title": "{count} order waiting to sync | {count} orders waiting to sync",
+      "done": "All orders synced",
+      "left": "{count} order couldn't sync | {count} orders couldn't sync"
+    },
+    "toast": {
+      "open": "Order reopened",
+      "completed": "Order completed",
+      "cancelled": "Order cancelled"
+    }
   }
 }

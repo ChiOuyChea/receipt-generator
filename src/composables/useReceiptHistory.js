@@ -63,8 +63,19 @@ function useLocalReceiptHistory() {
       ...data,
       createdAt: new Date().toISOString(),
     }
-    history.value = [entry, ...history.value].slice(0, RECEIPT_HISTORY_LIMIT)
-    repository.save(history.value)
+    // Saved first: when the browser's storage is full this throws, and nothing was added.
+    const entries = [entry, ...history.value].slice(0, RECEIPT_HISTORY_LIMIT)
+    repository.save(entries)
+    history.value = entries
+    return entry
+  }
+
+  // An order's status (open, completed, cancelled). Resolves to the order as it is now.
+  async function setStatus(id, status) {
+    const entries = history.value.map((e) => (e.id === id ? { ...e, status, statusChangedAt: new Date().toISOString() } : e))
+    repository.save(entries)
+    history.value = entries
+    return getEntry(id)
   }
 
   function getEntry(id) {
@@ -74,6 +85,16 @@ function useLocalReceiptHistory() {
   function deleteEntry(id) {
     history.value = history.value.filter((e) => e.id !== id)
     repository.save(history.value)
+  }
+
+  // Undo: a deleted entry goes back to its place, by when it was made.
+  async function restoreEntry(entry) {
+    const entries = [...history.value.filter((e) => e.id !== entry.id), entry]
+      .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
+      .slice(0, RECEIPT_HISTORY_LIMIT)
+    repository.save(entries)
+    history.value = entries
+    return entry
   }
 
   function getUniqueProductNames() {
@@ -89,7 +110,7 @@ function useLocalReceiptHistory() {
     return [...names].sort()
   }
 
-  return { history, addEntry, getEntry, deleteEntry, getUniqueProductNames, lastWarranties }
+  return { history, addEntry, setStatus, getEntry, deleteEntry, restoreEntry, getUniqueProductNames, lastWarranties }
 }
 
 export function useReceiptHistory() {
