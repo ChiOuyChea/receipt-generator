@@ -19,8 +19,8 @@ import {
   warrantyStatus,
 } from '../../../src/lib/warranty'
 import { createTestI18n } from '../../helpers'
-// The server runs the same cases (api/tests/Unit/WarrantyTest.php), so the two can't drift apart.
-import endDateFixture from '../../../api/tests/fixtures/warranty-end-dates.json'
+// The server runs the same cases (tests/Unit/WarrantyTest.php in receipt-pdf-api), so the two can't drift apart.
+import endDateFixture from '../fixtures/warranty-end-dates.json'
 
 const w = (value, unit) => ({ value: String(value), unit })
 

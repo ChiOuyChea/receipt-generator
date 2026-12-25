@@ -4,7 +4,7 @@ import { formatIsoDate } from '../payments/paymentModel'
 // Payment schedule (Phase 7, team only): how often the team expects a payment, every N days,
 // weeks or months. Never printed and never shown to the buyer. The server works out the next
 // payment date and the late / due-soon flags; the same rule is here only to preview a date
-// before it is saved (api/app/Support/PaymentSchedule.php).
+// before it is saved (app/Support/PaymentSchedule.php in receipt-pdf-api).
 
 // The units, each with its largest count (as the server).
 export const SCHEDULE_UNITS = { day: 365, week: 52, month: 12 }

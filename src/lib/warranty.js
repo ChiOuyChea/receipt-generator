@@ -3,7 +3,7 @@ import { formatDate, formatDateElderly } from './utils'
 
 // Product warranty on receipts (plan-warranty.md). A product's warranty is null, or
 // { value: '6', unit: 'month' }: the count is kept as typed (a string, like quantity and price), so
-// a half-typed box is never lost. The server applies the same rules (api/app/Support/Warranty.php):
+// a half-typed box is never lost. The server applies the same rules (app/Support/Warranty.php in receipt-pdf-api):
 // keep the two in step.
 //
 // The warranty starts on the receipt date. Its end date is the last covered day: whole days, or
