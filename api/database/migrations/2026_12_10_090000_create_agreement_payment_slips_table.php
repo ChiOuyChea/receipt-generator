@@ -13,8 +13,9 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('agreement_payment_slips', function (Blueprint $table) {
-            $table->uuid('id')->primary();
-            $table->foreignUuid('payment_id')->constrained('agreement_payments')->cascadeOnDelete();
+            $table->char('id', 36)->primary();
+            $table->char('payment_id', 36);
+            $table->foreign('payment_id')->references('id')->on('agreement_payments')->cascadeOnDelete();
             $table->string('path');
             $table->unsignedSmallInteger('position');
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();

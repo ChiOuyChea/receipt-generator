@@ -424,6 +424,7 @@ describe('data', function () {
 
     it('exports the confirmation in the last columns of the payments CSV and in the JSON export', function () {
         cpConfirm(cpPay($this->agreement, 25));
+        Carbon::setTestNow(now()->addSecond());
         cpPay($this->agreement, 30);
 
         $csv = $this->actingAs($this->owner)->get('/api/v1/export/payments.csv')->streamedContent();

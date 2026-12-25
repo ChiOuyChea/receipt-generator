@@ -12,7 +12,7 @@ return new class extends Migration
         // Installment agreements (plan §3, §4.4). Columns for later phases (payments, hand-over,
         // reminders, closing, buyer link) are created now so the table doesn't churn.
         Schema::create('agreements', function (Blueprint $table) {
-            $table->uuid('id')->primary();
+            $table->char('id', 36)->primary();
             $table->string('number', 30)->unique();
             $table->string('status', 20)->default('draft');
             $table->unsignedSmallInteger('template_version')->default(1);
@@ -40,7 +40,8 @@ return new class extends Migration
             $table->string('close_reason', 30)->nullable();
             $table->text('close_note')->nullable();
             $table->bigInteger('refund_amount_cents')->nullable();
-            $table->foreignUuid('receipt_id')->nullable()->constrained('receipts')->nullOnDelete();
+            $table->char('receipt_id', 36)->nullable();
+            $table->foreign('receipt_id')->references('id')->on('receipts')->nullOnDelete();
             $table->string('share_token', 64)->nullable()->unique();
             $table->boolean('share_enabled')->default(false);
 
@@ -58,13 +59,10 @@ return new class extends Migration
             $table->foreign('agreement_id')->references('id')->on('agreements')->nullOnDelete();
         });
 
-        if (DB::getDriverName() === 'pgsql') {
-            DB::statement("ALTER TABLE agreements ADD CONSTRAINT agreements_status_check CHECK (status IN ('draft', 'active', 'paid', 'terminated', 'refunded', 'cancelled'))");
-            DB::statement("ALTER TABLE agreements ADD CONSTRAINT agreements_close_reason_check CHECK (close_reason IS NULL OR close_reason IN ('inactivity', 'buyer_withdrew', 'seller_refund', 'cancelled'))");
-            DB::statement('ALTER TABLE agreements ADD CONSTRAINT agreements_price_check CHECK (total_price_cents IS NULL OR total_price_cents >= 0)');
-            DB::statement('ALTER TABLE agreements ADD CONSTRAINT agreements_delivery_days_check CHECK (delivery_days IS NULL OR delivery_days BETWEEN 1 AND 365)');
-            DB::statement('CREATE INDEX agreements_search_trgm ON agreements USING gin (number gin_trgm_ops, title gin_trgm_ops, model gin_trgm_ops, buyer_name gin_trgm_ops)');
-        }
+        DB::statement("ALTER TABLE agreements ADD CONSTRAINT agreements_status_check CHECK (status IN ('draft', 'active', 'paid', 'terminated', 'refunded', 'cancelled'))");
+        DB::statement("ALTER TABLE agreements ADD CONSTRAINT agreements_close_reason_check CHECK (close_reason IS NULL OR close_reason IN ('inactivity', 'buyer_withdrew', 'seller_refund', 'cancelled'))");
+        DB::statement('ALTER TABLE agreements ADD CONSTRAINT agreements_price_check CHECK (total_price_cents IS NULL OR total_price_cents >= 0)');
+        DB::statement('ALTER TABLE agreements ADD CONSTRAINT agreements_delivery_days_check CHECK (delivery_days IS NULL OR delivery_days BETWEEN 1 AND 365)');
     }
 
     public function down(): void

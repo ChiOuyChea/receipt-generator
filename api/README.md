@@ -75,6 +75,6 @@ The full design is in `../plan-agreements-payments.md` (§4.3–4.6).
 php artisan migrate
 php artisan app:create-owner   # first owner account, or a recovery account
 php artisan serve              # 127.0.0.1:8010 (SERVER_PORT in .env)
-vendor/bin/pest                # tests; they use the receipt_pdf_test PostgreSQL database
+vendor/bin/pest                # tests; they use the receipt_pdf_test MariaDB database
 vendor/bin/pint                # code style
 ```

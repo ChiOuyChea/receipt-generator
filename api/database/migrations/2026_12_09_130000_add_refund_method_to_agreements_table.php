@@ -15,16 +15,12 @@ return new class extends Migration
             $table->index(['status', 'paid_in_full_on']);
         });
 
-        if (DB::getDriverName() === 'pgsql') {
-            DB::statement("ALTER TABLE agreements ADD CONSTRAINT agreements_refund_method_check CHECK (refund_method IS NULL OR refund_method IN ('cash', 'aba', 'acleda', 'wing', 'other'))");
-        }
+        DB::statement("ALTER TABLE agreements ADD CONSTRAINT agreements_refund_method_check CHECK (refund_method IS NULL OR refund_method IN ('cash', 'aba', 'acleda', 'wing', 'other'))");
     }
 
     public function down(): void
     {
-        if (DB::getDriverName() === 'pgsql') {
-            DB::statement('ALTER TABLE agreements DROP CONSTRAINT IF EXISTS agreements_refund_method_check');
-        }
+        DB::statement('ALTER TABLE agreements DROP CONSTRAINT IF EXISTS agreements_refund_method_check');
 
         Schema::table('agreements', function (Blueprint $table) {
             $table->dropIndex(['status', 'paid_in_full_on']);

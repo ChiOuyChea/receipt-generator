@@ -20,7 +20,7 @@ return new class extends Migration
             $table->string('causer_type')->nullable();
             $table->unsignedBigInteger('causer_id')->nullable();
             $table->json('properties')->nullable();
-            $table->uuid('batch_uuid')->nullable();
+            $table->char('batch_uuid', 36)->nullable();
             $table->timestamps();
 
             $table->index(['subject_type', 'subject_id'], 'activity_log_subject');

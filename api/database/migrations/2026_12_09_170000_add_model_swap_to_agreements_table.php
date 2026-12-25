@@ -12,26 +12,24 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('agreements', function (Blueprint $table) {
-            $table->foreignUuid('swapped_from_id')->nullable()->after('receipt_id')->constrained('agreements')->nullOnDelete();
-            $table->foreignUuid('swapped_to_id')->nullable()->after('swapped_from_id')->constrained('agreements')->nullOnDelete();
+            $table->char('swapped_from_id', 36)->nullable()->after('receipt_id');
+            $table->foreign('swapped_from_id')->references('id')->on('agreements')->nullOnDelete();
+            $table->char('swapped_to_id', 36)->nullable()->after('swapped_from_id');
+            $table->foreign('swapped_to_id')->references('id')->on('agreements')->nullOnDelete();
         });
 
-        if (DB::getDriverName() === 'pgsql') {
-            DB::statement('ALTER TABLE agreements DROP CONSTRAINT IF EXISTS agreements_status_check');
-            DB::statement("ALTER TABLE agreements ADD CONSTRAINT agreements_status_check CHECK (status IN ('draft', 'active', 'paid', 'terminated', 'refunded', 'cancelled', 'swapped'))");
-            DB::statement('ALTER TABLE agreements DROP CONSTRAINT IF EXISTS agreements_close_reason_check');
-            DB::statement("ALTER TABLE agreements ADD CONSTRAINT agreements_close_reason_check CHECK (close_reason IS NULL OR close_reason IN ('inactivity', 'buyer_withdrew', 'seller_refund', 'cancelled', 'swapped'))");
-        }
+        DB::statement('ALTER TABLE agreements DROP CONSTRAINT IF EXISTS agreements_status_check');
+        DB::statement("ALTER TABLE agreements ADD CONSTRAINT agreements_status_check CHECK (status IN ('draft', 'active', 'paid', 'terminated', 'refunded', 'cancelled', 'swapped'))");
+        DB::statement('ALTER TABLE agreements DROP CONSTRAINT IF EXISTS agreements_close_reason_check');
+        DB::statement("ALTER TABLE agreements ADD CONSTRAINT agreements_close_reason_check CHECK (close_reason IS NULL OR close_reason IN ('inactivity', 'buyer_withdrew', 'seller_refund', 'cancelled', 'swapped'))");
     }
 
     public function down(): void
     {
-        if (DB::getDriverName() === 'pgsql') {
-            DB::statement('ALTER TABLE agreements DROP CONSTRAINT IF EXISTS agreements_status_check');
-            DB::statement("ALTER TABLE agreements ADD CONSTRAINT agreements_status_check CHECK (status IN ('draft', 'active', 'paid', 'terminated', 'refunded', 'cancelled'))");
-            DB::statement('ALTER TABLE agreements DROP CONSTRAINT IF EXISTS agreements_close_reason_check');
-            DB::statement("ALTER TABLE agreements ADD CONSTRAINT agreements_close_reason_check CHECK (close_reason IS NULL OR close_reason IN ('inactivity', 'buyer_withdrew', 'seller_refund', 'cancelled'))");
-        }
+        DB::statement('ALTER TABLE agreements DROP CONSTRAINT IF EXISTS agreements_status_check');
+        DB::statement("ALTER TABLE agreements ADD CONSTRAINT agreements_status_check CHECK (status IN ('draft', 'active', 'paid', 'terminated', 'refunded', 'cancelled'))");
+        DB::statement('ALTER TABLE agreements DROP CONSTRAINT IF EXISTS agreements_close_reason_check');
+        DB::statement("ALTER TABLE agreements ADD CONSTRAINT agreements_close_reason_check CHECK (close_reason IS NULL OR close_reason IN ('inactivity', 'buyer_withdrew', 'seller_refund', 'cancelled'))");
 
         Schema::table('agreements', function (Blueprint $table) {
             $table->dropConstrainedForeignId('swapped_to_id');

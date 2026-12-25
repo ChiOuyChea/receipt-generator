@@ -11,6 +11,7 @@ use App\Models\Receipt;
 use App\Models\ShopSetting;
 use App\Models\User;
 use App\Support\AgreementLifecycle;
+use App\Support\Sql;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -45,7 +46,7 @@ class ExportController extends Controller
                 ])->values(),
             ]);
 
-            $this->streamArray('products', Product::query()->orderBy('name_key'), fn (Product $p) => [
+            $this->streamArray('products', Product::query()->orderByRaw(Sql::alphabetical('name_key')), fn (Product $p) => [
                 ...$p->only(['id', 'name', 'category', 'price_cents', 'warranty_value', 'warranty_unit', 'created_by', 'updated_by']),
                 'hidden' => $p->isHidden(),
                 'has_photo' => $p->photo_path !== null,
@@ -53,7 +54,7 @@ class ExportController extends Controller
                 'updated_at' => $p->updated_at?->toIso8601String(),
             ]);
 
-            $this->streamArray('agreements', Agreement::query()->with(['payments' => fn ($q) => $q->withCount('slips')->orderBy('paid_on')])->orderBy('number'), fn (Agreement $a) => [
+            $this->streamArray('agreements', Agreement::query()->with(['payments' => fn ($q) => $q->withCount('slips')->orderBy('paid_on')->orderBy('created_at')->orderBy('id')])->orderBy('number'), fn (Agreement $a) => [
                 ...$a->only(['id', 'number', 'status', 'template_version', 'title', 'model', 'total_price_cents', 'buyer_name', 'buyer_phone', 'seller_name', 'seller_phone', 'delivery_days', 'internal_note', 'close_reason', 'close_note', 'refund_amount_cents', 'refund_method', 'receipt_id', 'created_by', 'payment_every', 'payment_unit']),
                 'status' => $a->status->value,
                 ...collect(['approved_on', 'paid_in_full_on', 'handed_over_on', 'reminder_sent_on', 'buyer_replied_on', 'closed_on'])
@@ -94,7 +95,7 @@ class ExportController extends Controller
     public function productsCsv(): StreamedResponse
     {
         return $this->csv('products', ['name', 'category', 'price', 'warranty_value', 'warranty_unit', 'hidden', 'has_photo', 'sold', 'sold_last_90_days', 'last_sold_on', 'added_on'],
-            Product::query()->withSales()->orderBy('name_key'),
+            Product::query()->withSales()->orderByRaw(Sql::alphabetical('name_key')),
             fn (Product $p) => [
                 $p->name, $p->category, self::money($p->price_cents), $p->warranty_value, $p->warranty_unit,
                 $p->isHidden() ? 'yes' : 'no', $p->photo_path !== null ? 'yes' : 'no',
@@ -107,7 +108,7 @@ class ExportController extends Controller
     {
         // Confirmation columns (Phase 8) come last, so the earlier columns keep their places.
         return $this->csv('payments', ['agreement', 'buyer_name', 'paid_on', 'amount', 'currency', 'amount_khr', 'khr_rate', 'method', 'note', 'recorded_by', 'recorded_at', 'confirmed_at', 'confirmed_by'],
-            AgreementPayment::query()->whereHas('agreement')->with(['agreement:id,number,buyer_name', 'creator:id,name', 'confirmer:id,name'])->orderBy('paid_on')->orderBy('created_at'),
+            AgreementPayment::query()->whereHas('agreement')->with(['agreement:id,number,buyer_name', 'creator:id,name', 'confirmer:id,name'])->orderBy('paid_on')->orderBy('created_at')->orderBy('id'),
             fn (AgreementPayment $p) => [
                 $p->agreement->number, $p->agreement->buyer_name, $p->paid_on->toDateString(), self::money($p->amount_cents),
                 $p->currency, $p->amount_khr, $p->khr_rate,

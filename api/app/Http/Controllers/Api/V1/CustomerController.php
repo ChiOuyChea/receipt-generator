@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\AgreementResource;
 use App\Models\Agreement;
 use App\Models\Receipt;
+use App\Support\Sql;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -65,7 +66,7 @@ class CustomerController extends Controller
     {
         $request->validate(['q' => ['required', 'string', 'min:2', 'max:100']]);
         [$where, $bindings] = $this->searchCondition($request->string('q')->toString());
-        $rows = DB::select($this->customersSql()." {$where} order by c.last_seen_at desc limit 8", $bindings);
+        $rows = DB::select($this->customersSql()." {$where} order by c.last_seen_at desc, c.phone_key limit 8", $bindings);
 
         return response()->json(['data' => array_map(fn ($row) => [
             'phone_key' => $row->phone_key,
@@ -164,18 +165,23 @@ class CustomerController extends Controller
 
         $grouped = "
             select phone_key,
-                (array_agg(name order by is_agreement desc, seen_at desc) filter (where coalesce(trim(name), '') <> ''))[1] as name,
-                (array_agg(phone order by is_agreement desc, seen_at desc))[1] as phone,
+                max(case when name_place = 1 and has_name then name end) as name,
+                max(case when phone_place = 1 then phone end) as phone,
                 sum(is_agreement) as agreements_count,
                 sum(is_counted_receipt) as receipts_count,
                 max(seen_at) as last_seen_at
-            from ({$people}) people group by phone_key";
+            from (
+                select named.*,
+                    row_number() over (partition by phone_key order by has_name desc, is_agreement desc, seen_at desc) as name_place,
+                    row_number() over (partition by phone_key order by is_agreement desc, seen_at desc) as phone_place
+                from (select people.*, coalesce(trim(name), '') <> '' as has_name from ({$people}) people) named
+            ) placed group by phone_key";
 
         $balances = "
             select a.buyer_phone_normalized as phone_key,
                 sum(case when a.status = 'active' then coalesce(a.total_price_cents, 0) - coalesce(p.paid, 0) else 0 end) as owed_cents,
                 sum(case when a.status in ('active', 'paid', 'terminated') or (a.status = 'cancelled' and a.close_reason = 'buyer_request') then coalesce(p.paid, 0) else 0 end) as paid_cents,
-                count(*) filter (where a.status = 'active') as active_count
+                sum(a.status = 'active') as active_count
             from agreements a
             left join (select agreement_id, sum(amount_cents) as paid from agreement_payments where deleted_at is null group by agreement_id) p on p.agreement_id = a.id
             where a.deleted_at is null and a.buyer_phone_normalized is not null
@@ -197,10 +203,10 @@ class CustomerController extends Controller
         $digits = preg_match('/^[0-9+\-\s]+$/', $term) ? Agreement::normalizePhone($term) : null;
 
         if ($digits !== null && strlen($digits) >= 3) {
-            return ['where (c.name ilike ? or c.phone_key like ?)', [$like, '%'.$digits.'%']];
+            return ['where ('.Sql::like('c.name').' or c.phone_key like ?)', [$like, '%'.$digits.'%']];
         }
 
-        return ['where c.name ilike ?', [$like]];
+        return ['where '.Sql::like('c.name'), [$like]];
     }
 
     /** @return array<string, mixed> */

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Products\ProductRequest;
 use App\Http\Resources\ProductResource;
 use App\Models\Product;
+use App\Support\Sql;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,7 +27,7 @@ class ProductController extends Controller
     /** Every product, hidden ones too (the app filters), A to Z. A shop has hundreds at most. */
     public function index(): AnonymousResourceCollection
     {
-        return ProductResource::collection(Product::query()->withSales()->orderBy('name_key')->get());
+        return ProductResource::collection(Product::query()->withSales()->orderByRaw(Sql::alphabetical('name_key'))->get());
     }
 
     /** 201 with the product; 409 `duplicate-name` with the product that has the name. */

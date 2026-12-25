@@ -15,9 +15,7 @@ return new class extends Migration
             $table->string('phone_normalized', 30)->nullable()->after('phone')->index();
         });
 
-        if (DB::getDriverName() === 'pgsql') {
-            DB::statement("UPDATE receipts SET phone_normalized = NULLIF(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), '')");
-        }
+        DB::statement("UPDATE receipts SET phone_normalized = NULLIF(regexp_replace(coalesce(phone, ''), '[^0-9]', ''), '')");
     }
 
     public function down(): void

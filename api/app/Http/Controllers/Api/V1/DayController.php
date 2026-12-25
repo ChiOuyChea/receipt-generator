@@ -10,6 +10,7 @@ use App\Models\Agreement;
 use App\Models\Receipt;
 use App\Support\AgreementLifecycle;
 use App\Support\DayActivity;
+use App\Support\Sql;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -89,7 +90,7 @@ class DayController extends Controller
             $group($flag)
                 ->with(AgreementController::RELATIONS)
                 ->withBalance()
-                ->orderByRaw(AgreementLifecycle::nextPaymentSql().' asc nulls last')
+                ->orderByRaw(Sql::nullsLast(AgreementLifecycle::nextPaymentSql()))
                 ->orderBy('number')
                 ->limit(self::FOLLOW_UP_LIMIT)
                 ->get(),

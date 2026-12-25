@@ -21,16 +21,12 @@ return new class extends Migration
             $table->unsignedInteger('khr_rate')->nullable()->after('amount_khr');
         });
 
-        if (DB::getDriverName() === 'pgsql') {
-            DB::statement("ALTER TABLE agreement_payments ADD CONSTRAINT agreement_payments_currency_check CHECK (currency = 'USD' OR (currency = 'KHR' AND amount_khr > 0 AND khr_rate > 0))");
-        }
+        DB::statement("ALTER TABLE agreement_payments ADD CONSTRAINT agreement_payments_currency_check CHECK (currency = 'USD' OR (currency = 'KHR' AND amount_khr > 0 AND khr_rate > 0))");
     }
 
     public function down(): void
     {
-        if (DB::getDriverName() === 'pgsql') {
-            DB::statement('ALTER TABLE agreement_payments DROP CONSTRAINT IF EXISTS agreement_payments_currency_check');
-        }
+        DB::statement('ALTER TABLE agreement_payments DROP CONSTRAINT IF EXISTS agreement_payments_currency_check');
 
         Schema::table('agreement_payments', function (Blueprint $table) {
             $table->dropColumn(['currency', 'amount_khr', 'khr_rate']);

@@ -19,16 +19,12 @@ return new class extends Migration
             $table->index(['status', 'created_at']);
         });
 
-        if (DB::getDriverName() === 'pgsql') {
-            DB::statement("ALTER TABLE receipts ADD CONSTRAINT receipts_status_check CHECK (status IN ('open', 'completed', 'cancelled'))");
-        }
+        DB::statement("ALTER TABLE receipts ADD CONSTRAINT receipts_status_check CHECK (status IN ('open', 'completed', 'cancelled'))");
     }
 
     public function down(): void
     {
-        if (DB::getDriverName() === 'pgsql') {
-            DB::statement('ALTER TABLE receipts DROP CONSTRAINT IF EXISTS receipts_status_check');
-        }
+        DB::statement('ALTER TABLE receipts DROP CONSTRAINT IF EXISTS receipts_status_check');
 
         Schema::table('receipts', function (Blueprint $table) {
             $table->dropIndex(['status', 'created_at']);

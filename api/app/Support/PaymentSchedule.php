@@ -37,9 +37,9 @@ final class PaymentSchedule
     public static function nextSql(string $fromSql): string
     {
         return '(case agreements.payment_unit'
-            ." when 'day' then {$fromSql} + agreements.payment_every::int"
-            ." when 'week' then {$fromSql} + 7 * agreements.payment_every::int"
-            ." when 'month' then ({$fromSql} + make_interval(months => agreements.payment_every::int))::date end)";
+            ." when 'day' then {$fromSql} + interval agreements.payment_every day"
+            ." when 'week' then {$fromSql} + interval 7 * agreements.payment_every day"
+            ." when 'month' then {$fromSql} + interval agreements.payment_every month end)";
     }
 
     /**

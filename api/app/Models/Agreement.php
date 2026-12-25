@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\AgreementStatus;
 use App\Support\AgreementLifecycle;
+use App\Support\Sql;
 use Carbon\CarbonInterface;
 use Database\Factories\AgreementFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -257,10 +258,9 @@ class Agreement extends Model
         $digits = preg_match('/^[0-9+\-\s]+$/', $term) ? self::normalizePhone($term) : null;
 
         $query->where(function (Builder $q) use ($like, $digits) {
-            $q->where('number', 'ilike', $like)
-                ->orWhere('title', 'ilike', $like)
-                ->orWhere('model', 'ilike', $like)
-                ->orWhere('buyer_name', 'ilike', $like);
+            foreach (['number', 'title', 'model', 'buyer_name'] as $column) {
+                $q->orWhereRaw(Sql::like($column), [$like]);
+            }
 
             if ($digits !== null && strlen($digits) >= 3) {
                 $q->orWhere('buyer_phone_normalized', 'like', '%'.$digits.'%');

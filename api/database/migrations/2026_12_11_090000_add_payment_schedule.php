@@ -22,18 +22,14 @@ return new class extends Migration
             $table->string('default_payment_unit', 5)->nullable()->after('default_payment_every');
         });
 
-        if (DB::getDriverName() === 'pgsql') {
-            DB::statement('ALTER TABLE agreements ADD CONSTRAINT agreements_payment_schedule CHECK ('.self::check('payment_every', 'payment_unit').')');
-            DB::statement('ALTER TABLE shop_settings ADD CONSTRAINT shop_settings_payment_schedule CHECK ('.self::check('default_payment_every', 'default_payment_unit').')');
-        }
+        DB::statement('ALTER TABLE agreements ADD CONSTRAINT agreements_payment_schedule CHECK ('.self::check('payment_every', 'payment_unit').')');
+        DB::statement('ALTER TABLE shop_settings ADD CONSTRAINT shop_settings_payment_schedule CHECK ('.self::check('default_payment_every', 'default_payment_unit').')');
     }
 
     public function down(): void
     {
-        if (DB::getDriverName() === 'pgsql') {
-            DB::statement('ALTER TABLE agreements DROP CONSTRAINT IF EXISTS agreements_payment_schedule');
-            DB::statement('ALTER TABLE shop_settings DROP CONSTRAINT IF EXISTS shop_settings_payment_schedule');
-        }
+        DB::statement('ALTER TABLE agreements DROP CONSTRAINT IF EXISTS agreements_payment_schedule');
+        DB::statement('ALTER TABLE shop_settings DROP CONSTRAINT IF EXISTS shop_settings_payment_schedule');
 
         Schema::table('shop_settings', function (Blueprint $table) {
             $table->dropColumn(['default_payment_every', 'default_payment_unit']);

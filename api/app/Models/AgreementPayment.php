@@ -83,7 +83,7 @@ class AgreementPayment extends Model
 
     /**
      * Transfer-slip photos; `position` is the order they were added in. Not ordered here, so
-     * count() and max() stay valid SQL on PostgreSQL.
+     * count() and max() stay simple SQL.
      *
      * @return HasMany<AgreementPaymentSlip, $this>
      */

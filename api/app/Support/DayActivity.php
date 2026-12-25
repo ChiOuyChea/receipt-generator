@@ -150,8 +150,8 @@ final class DayActivity
             ->toBase()
             ->selectRaw("method, coalesce(currency, 'USD') as currency")
             ->selectRaw('count(*) as payments, coalesce(sum(amount_cents), 0) as cents, coalesce(sum(amount_khr), 0) as khr')
-            ->selectRaw('count(*) filter (where confirmed_at is null) as to_confirm')
-            ->selectRaw('coalesce(sum(amount_cents) filter (where confirmed_at is null), 0) as to_confirm_cents')
+            ->selectRaw('coalesce(sum(confirmed_at is null), 0) as to_confirm')
+            ->selectRaw('coalesce(sum(case when confirmed_at is null then amount_cents end), 0) as to_confirm_cents')
             // Old rows may have no currency: they are dollars, grouped with the rest.
             ->groupByRaw("method, coalesce(currency, 'USD')")
             ->get();

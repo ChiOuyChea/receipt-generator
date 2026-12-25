@@ -28,23 +28,19 @@ return new class extends Migration
             $table->text('warranty_terms')->nullable();
         });
 
-        if (DB::getDriverName() === 'pgsql') {
-            // All three empty, or all three set with a unit in its range (as Warranty::UNITS).
-            // Every branch is true or false, never NULL: a CHECK that comes out NULL lets the row in.
-            DB::statement('ALTER TABLE receipt_items ADD CONSTRAINT receipt_items_warranty_check CHECK ('
-                .'(warranty_value IS NULL AND warranty_unit IS NULL AND warranty_ends_on IS NULL)'
-                .' OR (warranty_value IS NOT NULL AND warranty_unit IS NOT NULL AND warranty_ends_on IS NOT NULL AND ('
-                ."(warranty_unit = 'day' AND warranty_value BETWEEN 1 AND 365)"
-                ." OR (warranty_unit = 'month' AND warranty_value BETWEEN 1 AND 60)"
-                ." OR (warranty_unit = 'year' AND warranty_value BETWEEN 1 AND 10))))");
-        }
+        // All three empty, or all three set with a unit in its range (as Warranty::UNITS).
+        // Every branch is true or false, never NULL: a CHECK that comes out NULL lets the row in.
+        DB::statement('ALTER TABLE receipt_items ADD CONSTRAINT receipt_items_warranty_check CHECK ('
+            .'(warranty_value IS NULL AND warranty_unit IS NULL AND warranty_ends_on IS NULL)'
+            .' OR (warranty_value IS NOT NULL AND warranty_unit IS NOT NULL AND warranty_ends_on IS NOT NULL AND ('
+            ."(warranty_unit = 'day' AND warranty_value BETWEEN 1 AND 365)"
+            ." OR (warranty_unit = 'month' AND warranty_value BETWEEN 1 AND 60)"
+            ." OR (warranty_unit = 'year' AND warranty_value BETWEEN 1 AND 10))))");
     }
 
     public function down(): void
     {
-        if (DB::getDriverName() === 'pgsql') {
-            DB::statement('ALTER TABLE receipt_items DROP CONSTRAINT IF EXISTS receipt_items_warranty_check');
-        }
+        DB::statement('ALTER TABLE receipt_items DROP CONSTRAINT IF EXISTS receipt_items_warranty_check');
 
         Schema::table('shop_settings', function (Blueprint $table) {
             $table->dropColumn('warranty_terms');

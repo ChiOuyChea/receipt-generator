@@ -7,6 +7,7 @@ use App\Http\Requests\Products\ImportProductsRequest;
 use App\Http\Resources\ProductResource;
 use App\Models\Product;
 use App\Models\Receipt;
+use App\Support\Sql;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -38,20 +39,19 @@ class ProductImportController extends Controller
         $rows = $lines()
             ->groupBy('receipt_items.name')
             ->select('receipt_items.name')
-            ->selectRaw('SUM(receipt_items.quantity) AS quantity, COUNT(*) AS lines, MAX(receipts.issued_on) AS last_sold_on')
+            ->selectRaw('SUM(receipt_items.quantity) AS quantity, COUNT(*) AS line_count, MAX(receipts.issued_on) AS last_sold_on')
             ->orderByDesc('quantity')
-            ->orderBy('receipt_items.name')
+            ->orderByRaw(Sql::alphabetical('receipt_items.name'))
             ->limit(self::MAX_NAMES)
             ->get();
 
-        // The latest sale of each name (Postgres DISTINCT ON), for its price and warranty.
-        $latest = $rows->isEmpty() ? collect() : $lines()
-            ->whereIn('receipt_items.name', $rows->pluck('name')->all())
-            ->selectRaw('distinct on (receipt_items.name) receipt_items.name, receipt_items.unit_price_cents, receipt_items.warranty_value, receipt_items.warranty_unit')
-            ->orderBy('receipt_items.name')
-            ->orderByDesc('receipts.issued_on')
-            ->orderByDesc('receipts.created_at')
-            ->orderByDesc('receipt_items.id')
+        // The latest sale of each name (numbered from its newest), for its price and warranty.
+        $latest = $rows->isEmpty() ? collect() : DB::query()
+            ->fromSub($lines()
+                ->whereIn('receipt_items.name', $rows->pluck('name')->all())
+                ->select(['receipt_items.name', 'receipt_items.unit_price_cents', 'receipt_items.warranty_value', 'receipt_items.warranty_unit'])
+                ->selectRaw('row_number() over (partition by receipt_items.name order by receipts.issued_on desc, receipts.created_at desc, receipt_items.id desc) as place'), 'sales')
+            ->where('place', 1)
             ->get()
             ->keyBy('name');
 
@@ -59,7 +59,7 @@ class ProductImportController extends Controller
             'data' => $rows->map(fn (object $row) => [
                 'name' => $row->name,
                 'quantity' => ProductResource::number($row->quantity),
-                'lines' => (int) $row->lines,
+                'lines' => (int) $row->line_count,
                 'last_sold_on' => $row->last_sold_on,
                 'price_cents' => (int) $latest[$row->name]->unit_price_cents,
                 'warranty_value' => $latest[$row->name]->warranty_value === null ? null : (int) $latest[$row->name]->warranty_value,
@@ -108,7 +108,7 @@ class ProductImportController extends Controller
             $counts = $run();
         }
 
-        return ProductResource::collection(Product::query()->withSales()->orderBy('name_key')->get())
+        return ProductResource::collection(Product::query()->withSales()->orderByRaw(Sql::alphabetical('name_key'))->get())
             ->additional($counts)
             ->response();
     }

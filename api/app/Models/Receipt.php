@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Sql;
 use Database\Factories\ReceiptFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -148,9 +149,9 @@ class Receipt extends Model
         $like = '%'.addcslashes($term, '\\%_').'%';
         $digits = preg_match('/^[0-9+\-\s]+$/', $term) ? (string) Agreement::normalizePhone($term) : '';
         $query->where(fn (Builder $q) => $q
-            ->where('receipt_number', 'ilike', $like)
-            ->orWhere('customer_name', 'ilike', $like)
-            ->orWhere('phone', 'ilike', $like)
+            ->whereRaw(Sql::like('receipt_number'), [$like])
+            ->orWhereRaw(Sql::like('customer_name'), [$like])
+            ->orWhereRaw(Sql::like('phone'), [$like])
             ->when(strlen($digits) >= 3, fn (Builder $q) => $q->orWhere('phone_normalized', 'like', '%'.$digits.'%')));
     }
 }

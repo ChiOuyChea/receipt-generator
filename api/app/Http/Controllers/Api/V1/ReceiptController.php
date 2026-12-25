@@ -8,6 +8,7 @@ use App\Http\Requests\Receipts\StoreReceiptRequest;
 use App\Http\Resources\ReceiptResource;
 use App\Models\Receipt;
 use App\Support\ReceiptNumbers;
+use App\Support\Sql;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -158,10 +159,10 @@ class ReceiptController extends Controller
             ->join('receipts', 'receipts.id', '=', 'receipt_items.receipt_id')
             ->whereNull('receipts.deleted_at')
             ->where('receipt_items.name', '<>', '')
-            ->when($term !== '', fn ($query) => $query->where('receipt_items.name', 'ilike', '%'.addcslashes($term, '\\%_').'%'))
+            ->when($term !== '', fn ($query) => $query->whereRaw(Sql::like('receipt_items.name'), ['%'.addcslashes($term, '\\%_').'%']))
             ->groupBy('receipt_items.name')
             ->orderByRaw('MAX(receipts.created_at) DESC')
-            ->orderBy('receipt_items.name')
+            ->orderByRaw(Sql::alphabetical('receipt_items.name'))
             ->limit(500)
             ->pluck('receipt_items.name');
 
@@ -169,7 +170,7 @@ class ReceiptController extends Controller
     }
 
     /**
-     * The warranty on the latest sale of each name (Postgres DISTINCT ON), for the names whose latest
+     * The warranty on the latest sale of each name (numbered from its newest), for the names whose latest
      * sale had one. An object, so an empty map is `{}` in the JSON.
      *
      * @param  list<string>  $names
@@ -180,15 +181,13 @@ class ReceiptController extends Controller
             return (object) [];
         }
 
-        $rows = DB::table('receipt_items')
+        $sales = DB::table('receipt_items')
             ->join('receipts', 'receipts.id', '=', 'receipt_items.receipt_id')
             ->whereNull('receipts.deleted_at')
             ->whereIn('receipt_items.name', $names)
-            ->selectRaw('distinct on (receipt_items.name) receipt_items.name, receipt_items.warranty_value, receipt_items.warranty_unit')
-            ->orderBy('receipt_items.name')
-            ->orderByDesc('receipts.created_at')
-            ->orderByDesc('receipt_items.id')
-            ->get();
+            ->select(['receipt_items.name', 'receipt_items.warranty_value', 'receipt_items.warranty_unit'])
+            ->selectRaw('row_number() over (partition by receipt_items.name order by receipts.created_at desc, receipt_items.id desc) as place');
+        $rows = DB::query()->fromSub($sales, 'sales')->where('place', 1)->orderByRaw(Sql::alphabetical('name'))->get();
 
         $warranties = [];
         foreach ($rows as $row) {

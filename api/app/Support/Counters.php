@@ -16,9 +16,9 @@ final class Counters
     public static function next(string $key): int
     {
         return (int) DB::selectOne(
-            'INSERT INTO number_counters (key, last_value, updated_at) VALUES (?, 1, now())
-             ON CONFLICT (key) DO UPDATE SET last_value = number_counters.last_value + 1, updated_at = now()
-             RETURNING last_value',
+            'INSERT INTO number_counters (`key`, `last_value`, updated_at) VALUES (?, 1, now())
+             ON DUPLICATE KEY UPDATE `last_value` = `last_value` + 1, updated_at = now()
+             RETURNING `last_value`',
             [$key],
         )->last_value;
     }

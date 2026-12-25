@@ -27,7 +27,7 @@ A professional receipt builder and PDF export tool built with Vue 3. Manage prod
 - **jsPDF** + **html2canvas** for PDF/image generation
 - **vue-i18n** for internationalization
 - **axios** for the optional API (loaded only in API mode)
-- Optional backend in `api/`: **Laravel 12**, PHP 8.3, PostgreSQL, Sanctum, Pest
+- Optional backend in `api/`: **Laravel 12**, PHP 8.3, MariaDB, Sanctum, Pest
 
 ## Getting Started
 
@@ -48,7 +48,7 @@ API mode moves shop info and receipt history to a server shared by every device.
 
 Payments come next; see `plan-agreements-payments.md`.
 
-Requirements: PHP 8.3, Composer and PostgreSQL.
+Requirements: PHP 8.3, Composer and MariaDB 10.6 or newer (11.8 recommended; MySQL won't do).
 
 ```bash
 # 1. API (once)
@@ -56,8 +56,9 @@ cd api
 composer install
 cp .env.example .env
 php artisan key:generate
-createdb -U postgres receipt_pdf
-createdb -U postgres receipt_pdf_test   # used by the API tests
+# set DB_PORT, DB_USERNAME and DB_PASSWORD in .env, then:
+mariadb -u root -p -e "create database receipt_pdf"
+mariadb -u root -p -e "create database receipt_pdf_test"   # used by the API tests
 php artisan migrate
 php artisan app:create-owner              # the first account; there is no public sign-up
 
@@ -77,6 +78,8 @@ Sign in with the owner account, then add staff from **Team** in the account menu
 - set `SESSION_SECURE_COOKIE=true` when using HTTPS
 
 Build the app with `VITE_API_ENABLED=true`.
+
+**Moving from the old PostgreSQL database (once):** set `PG_DATABASE`, `PG_USERNAME` and `PG_PASSWORD` in `api/.env`, then run `php artisan migrate` and `php artisan app:copy-from-postgres`. It only reads PostgreSQL, refuses a MariaDB database that already has records, and compares every value afterwards. Then copy `api/storage/app/private` (photos, slips and the logo).
 
 ## Scripts
 

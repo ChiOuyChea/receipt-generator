@@ -16,7 +16,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('products', function (Blueprint $table) {
-            $table->uuid('id')->primary();
+            $table->char('id', 36)->primary();
             $table->string('name', 255);
             $table->string('name_key', 512)->unique();
             $table->bigInteger('price_cents');
@@ -31,20 +31,19 @@ return new class extends Migration
         });
 
         Schema::table('receipt_items', function (Blueprint $table) {
-            $table->foreignUuid('product_id')->nullable()->after('receipt_id')->constrained('products')->nullOnDelete();
+            $table->char('product_id', 36)->nullable()->after('receipt_id');
+            $table->foreign('product_id')->references('id')->on('products')->nullOnDelete();
         });
 
-        if (DB::getDriverName() === 'pgsql') {
-            DB::statement('ALTER TABLE products ADD CONSTRAINT products_price_check CHECK (price_cents >= 0)');
-            // Both empty, or both set with the count in its unit's range (as App\Support\Warranty::UNITS).
-            // Every branch is true or false, never NULL: a CHECK that comes out NULL lets the row in.
-            DB::statement('ALTER TABLE products ADD CONSTRAINT products_warranty_check CHECK ('
-                .'(warranty_value IS NULL AND warranty_unit IS NULL)'
-                .' OR (warranty_value IS NOT NULL AND warranty_unit IS NOT NULL AND ('
-                ."(warranty_unit = 'day' AND warranty_value BETWEEN 1 AND 365)"
-                ." OR (warranty_unit = 'month' AND warranty_value BETWEEN 1 AND 60)"
-                ." OR (warranty_unit = 'year' AND warranty_value BETWEEN 1 AND 10))))");
-        }
+        DB::statement('ALTER TABLE products ADD CONSTRAINT products_price_check CHECK (price_cents >= 0)');
+        // Both empty, or both set with the count in its unit's range (as App\Support\Warranty::UNITS).
+        // Every branch is true or false, never NULL: a CHECK that comes out NULL lets the row in.
+        DB::statement('ALTER TABLE products ADD CONSTRAINT products_warranty_check CHECK ('
+            .'(warranty_value IS NULL AND warranty_unit IS NULL)'
+            .' OR (warranty_value IS NOT NULL AND warranty_unit IS NOT NULL AND ('
+            ."(warranty_unit = 'day' AND warranty_value BETWEEN 1 AND 365)"
+            ." OR (warranty_unit = 'month' AND warranty_value BETWEEN 1 AND 60)"
+            ." OR (warranty_unit = 'year' AND warranty_value BETWEEN 1 AND 10))))");
     }
 
     public function down(): void

@@ -138,8 +138,8 @@ final class AgreementLifecycle
         $day = $today->toDateString();
 
         $lastPayment = '(select max(p.paid_on) from agreement_payments p where p.agreement_id = agreements.id and p.deleted_at is null)';
-        $activity = "greatest({$lastPayment}, agreements.buyer_replied_on)";
-        $anchor = "greatest(agreements.approved_on, {$activity})";
+        $activity = Sql::latestDate($lastPayment, 'agreements.buyer_replied_on');
+        $anchor = Sql::latestDate('agreements.approved_on', $lastPayment, 'agreements.buyer_replied_on');
         $pending = "(agreements.reminder_sent_on is not null and ({$activity} is null or {$activity} < agreements.reminder_sent_on))";
         $months = self::REMINDER_AFTER_MONTHS;
         $replyDays = self::REPLY_DAYS;
@@ -151,13 +151,13 @@ final class AgreementLifecycle
         $paymentSoonDays = PaymentSchedule::DUE_SOON_DAYS;
 
         $conditions = [
-            'reminder_due' => ["({$active} and not {$pending} and ({$anchor} + interval '{$months} months')::date <= ?::date)", [$day]],
-            'awaiting_reply' => ["({$active} and {$pending} and agreements.reminder_sent_on + {$replyDays} >= ?::date)", [$day]],
-            'termination_eligible' => ["({$active} and {$pending} and agreements.reminder_sent_on + {$replyDays} < ?::date)", [$day]],
-            'delivery_due_soon' => ["({$awaitingDelivery} and agreements.paid_in_full_on + agreements.delivery_days between ?::date and ?::date + {$soonDays})", [$day, $day]],
-            'delivery_overdue' => ["({$awaitingDelivery} and agreements.paid_in_full_on + agreements.delivery_days < ?::date)", [$day]],
-            'payment_late' => ["({$scheduled} and {$nextPayment} < ?::date)", [$day]],
-            'payment_due_soon' => ["({$scheduled} and {$nextPayment} between ?::date and ?::date + {$paymentSoonDays})", [$day, $day]],
+            'reminder_due' => ["({$active} and not {$pending} and {$anchor} + interval {$months} month <= cast(? as date))", [$day]],
+            'awaiting_reply' => ["({$active} and {$pending} and agreements.reminder_sent_on + interval {$replyDays} day >= cast(? as date))", [$day]],
+            'termination_eligible' => ["({$active} and {$pending} and agreements.reminder_sent_on + interval {$replyDays} day < cast(? as date))", [$day]],
+            'delivery_due_soon' => ["({$awaitingDelivery} and agreements.paid_in_full_on + interval agreements.delivery_days day between cast(? as date) and cast(? as date) + interval {$soonDays} day)", [$day, $day]],
+            'delivery_overdue' => ["({$awaitingDelivery} and agreements.paid_in_full_on + interval agreements.delivery_days day < cast(? as date))", [$day]],
+            'payment_late' => ["({$scheduled} and {$nextPayment} < cast(? as date))", [$day]],
+            'payment_due_soon' => ["({$scheduled} and {$nextPayment} between cast(? as date) and cast(? as date) + interval {$paymentSoonDays} day)", [$day, $day]],
         ];
 
         if ($flag === 'any') {
@@ -179,7 +179,7 @@ final class AgreementLifecycle
     {
         $lastPayment = '(select max(p.paid_on) from agreement_payments p where p.agreement_id = agreements.id and p.deleted_at is null)';
 
-        return "greatest(agreements.approved_on, {$lastPayment}, agreements.buyer_replied_on)";
+        return Sql::latestDate('agreements.approved_on', $lastPayment, 'agreements.buyer_replied_on');
     }
 
     /**
@@ -190,7 +190,7 @@ final class AgreementLifecycle
     {
         $lastPayment = '(select max(p.paid_on) from agreement_payments p where p.agreement_id = agreements.id and p.deleted_at is null)';
 
-        return PaymentSchedule::nextSql("greatest(agreements.approved_on, {$lastPayment})");
+        return PaymentSchedule::nextSql(Sql::latestDate('agreements.approved_on', $lastPayment));
     }
 
     private static function latest(?string ...$dates): ?string

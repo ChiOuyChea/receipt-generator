@@ -23,9 +23,7 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        if (DB::getDriverName() === 'pgsql') {
-            DB::statement("ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('owner', 'staff'))");
-        }
+        DB::statement("ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('owner', 'staff'))");
 
         Schema::create('sessions', function (Blueprint $table) {
             $table->string('id')->primary();

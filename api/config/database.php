@@ -74,29 +74,38 @@ return [
             'password' => env('DB_PASSWORD', ''),
             'unix_socket' => env('DB_SOCKET', ''),
             'charset' => env('DB_CHARSET', 'utf8mb4'),
-            'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),
+            // Text compares exactly, letter for letter (Khmer included); searches ignore capitals
+            // where they ask for it (App\Support\Sql).
+            'collation' => env('DB_COLLATION', 'utf8mb4_nopad_bin'),
             'prefix' => '',
             'prefix_indexes' => true,
             'strict' => true,
+            // Set here because servers differ: each statement sees what is committed, and times are
+            // kept in the shop's own time (Cambodia has no daylight saving).
+            'isolation_level' => 'READ COMMITTED',
+            'timezone' => env('DB_TIMEZONE', '+07:00'),
             'engine' => null,
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
+                // An update counts the rows it found, even those it left as they were.
+                (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_FOUND_ROWS : PDO::MYSQL_ATTR_FOUND_ROWS) => true,
             ]) : [],
         ],
 
+        // The old database, only for the one-time move (php artisan app:copy-from-postgres).
         'pgsql' => [
             'driver' => 'pgsql',
-            'url' => env('DB_URL'),
-            'host' => env('DB_HOST', '127.0.0.1'),
-            'port' => env('DB_PORT', '5432'),
-            'database' => env('DB_DATABASE', 'laravel'),
-            'username' => env('DB_USERNAME', 'root'),
-            'password' => env('DB_PASSWORD', ''),
-            'charset' => env('DB_CHARSET', 'utf8'),
+            'url' => env('PG_URL'),
+            'host' => env('PG_HOST', '127.0.0.1'),
+            'port' => env('PG_PORT', '5432'),
+            'database' => env('PG_DATABASE', 'laravel'),
+            'username' => env('PG_USERNAME', 'root'),
+            'password' => env('PG_PASSWORD', ''),
+            'charset' => env('PG_CHARSET', 'utf8'),
             'prefix' => '',
             'prefix_indexes' => true,
             'search_path' => 'public',
-            'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'sslmode' => env('PG_SSLMODE', 'prefer'),
         ],
 
         'sqlsrv' => [

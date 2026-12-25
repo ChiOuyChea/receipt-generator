@@ -8,6 +8,7 @@ use App\Http\Requests\Users\StoreUserRequest;
 use App\Http\Requests\Users\UpdateUserRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Support\Sql;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
@@ -21,7 +22,7 @@ class UserController extends Controller
         $users = User::query()
             ->orderByRaw("CASE WHEN role = 'owner' THEN 0 ELSE 1 END")
             ->orderByDesc('is_active')
-            ->orderBy('name')
+            ->orderByRaw(Sql::alphabetical('name'))
             ->get();
 
         return UserResource::collection($users);

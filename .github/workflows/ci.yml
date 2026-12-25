@@ -25,22 +25,26 @@ jobs:
           VITE_API_ENABLED: 'true'
 
   api:
-    name: API (Pint + Pest on PostgreSQL)
+    name: API (Pint + Pest on MariaDB ${{ matrix.mariadb }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The hosting's version, and the oldest one supported.
+        mariadb: ['11.8', '10.6']
     defaults:
       run:
         working-directory: api
     services:
-      postgres:
-        image: postgres:16
+      mariadb:
+        image: mariadb:${{ matrix.mariadb }}
         env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: receipt_pdf_test
+          MARIADB_ROOT_PASSWORD: secret
+          MARIADB_DATABASE: receipt_pdf_test
         ports:
-          - 5432:5432
+          - 3306:3306
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -49,7 +53,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: pdo_pgsql, gd, intl, mbstring, zip
+          extensions: pdo_mysql, gd, intl, mbstring, zip
           coverage: none
       - run: composer install --no-interaction --prefer-dist --no-progress
       - run: cp .env.example .env && php artisan key:generate
@@ -57,4 +61,4 @@ jobs:
       - run: vendor/bin/pest
         env:
           DB_HOST: 127.0.0.1
-          DB_PASSWORD: postgres
+          DB_PASSWORD: secret

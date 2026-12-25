@@ -22,10 +22,8 @@ return new class extends Migration
             $table->timestamps();
         });
 
-        if (DB::getDriverName() === 'pgsql') {
-            DB::statement('ALTER TABLE shop_settings ADD CONSTRAINT shop_settings_single_row CHECK (id = 1)');
-            DB::statement('ALTER TABLE shop_settings ADD CONSTRAINT shop_settings_delivery_days CHECK (default_delivery_days BETWEEN 1 AND 365)');
-        }
+        DB::statement('ALTER TABLE shop_settings ADD CONSTRAINT shop_settings_single_row CHECK (id = 1)');
+        DB::statement('ALTER TABLE shop_settings ADD CONSTRAINT shop_settings_delivery_days CHECK (default_delivery_days BETWEEN 1 AND 365)');
 
         DB::table('shop_settings')->insert(['id' => 1, 'created_at' => now(), 'updated_at' => now()]);
     }

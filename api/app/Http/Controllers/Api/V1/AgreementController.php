@@ -17,6 +17,7 @@ use App\Http\Resources\AgreementResource;
 use App\Models\Agreement;
 use App\Models\AgreementPayment;
 use App\Support\AgreementLifecycle;
+use App\Support\Sql;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -99,18 +100,19 @@ class AgreementController extends Controller
             $query->orderByRaw("case when status = 'active' then coalesce(total_price_cents, 0) - {$paid} else -1 end desc");
         } elseif ($sort === 'paid') {
             // Share of the price paid, any status: 90% of $210 before 50% of $900. Equal shares put
-            // more money first; agreements without a price yet (drafts) sort last.
-            $query->orderByRaw("case when total_price_cents > 0 then {$paid}::numeric / total_price_cents end desc nulls last")
+            // more money first; agreements without a price yet (drafts) sort last. The decimals keep
+            // shares that are only nearly equal apart.
+            $query->orderByRaw("case when total_price_cents > 0 then cast({$paid} as decimal(30, 12)) / total_price_cents end desc")
                 ->orderByRaw("{$paid} desc");
         } elseif ($sort === 'next_payment') {
             // Active agreements with a schedule by next payment date, most late first; then active
             // ones without a schedule, longest inactive first; then everything else.
             $scheduled = "status = 'active' and approved_on is not null and payment_every is not null and payment_unit is not null";
             $query->orderByRaw("case when {$scheduled} then 0 when status = 'active' then 1 else 2 end")
-                ->orderByRaw("case when {$scheduled} then ".AgreementLifecycle::nextPaymentSql().' end asc nulls last')
-                ->orderByRaw("case when status = 'active' then ".AgreementLifecycle::anchorSql().' end asc nulls last');
+                ->orderByRaw(Sql::nullsLast("case when {$scheduled} then ".AgreementLifecycle::nextPaymentSql().' end'))
+                ->orderByRaw(Sql::nullsLast("case when status = 'active' then ".AgreementLifecycle::anchorSql().' end'));
         } else {
-            $query->orderByRaw(AgreementLifecycle::anchorSql().' asc nulls last');
+            $query->orderByRaw(Sql::nullsLast(AgreementLifecycle::anchorSql()));
         }
     }
 
@@ -168,48 +170,48 @@ class AgreementController extends Controller
         $search = trim($request->string('search')->toString());
         $limit = $request->integer('limit', $search === '' ? 6 : 8);
 
-        $where = ['a.deleted_at is null', "btrim(coalesce(a.model, '')) <> ''", "(a.status <> 'draft' or coalesce(a.total_price_cents, 0) > 0)"];
+        $where = ['a.deleted_at is null', "trim(coalesce(a.model, '')) <> ''", "(a.status <> 'draft' or coalesce(a.total_price_cents, 0) > 0)"];
         $bindings = [];
         if ($except = $request->string('except')->toString()) {
             $where[] = 'a.id <> ?';
             $bindings[] = $except;
         }
-        $order = 'usage.last_used_at desc, spelling.model';
+        $order = 'used.last_used_at desc, '.Sql::alphabetical('spelling.model');
         $orderBindings = [];
         if ($search !== '') {
             $escaped = addcslashes($search, '\\%_');
-            $where[] = 'a.model ilike ?';
+            $where[] = Sql::like('a.model');
             $bindings[] = "%{$escaped}%";
-            $order = '(spelling.model ilike ?) desc, '.$order;
+            $order = '('.Sql::like('spelling.model').') desc, '.$order;
             $orderBindings[] = "{$escaped}%";
         }
 
-        // `clean`: the name with extra spaces taken out; `key`: the same, ignoring case.
+        // `clean`: the name with extra spaces taken out; `name_key`: the same, ignoring case.
         $rows = DB::select(
             "with base as (
                 select a.id, a.status, a.total_price_cents, a.number, a.approved_on, a.created_at,
-                    regexp_replace(btrim(a.model), '\\s+', ' ', 'g') as clean,
-                    lower(regexp_replace(btrim(a.model), '\\s+', ' ', 'g')) as key
+                    regexp_replace(trim(a.model), '[[:space:]]+', ' ') as clean,
+                    lower(regexp_replace(trim(a.model), '[[:space:]]+', ' ')) as name_key
                 from agreements a
                 where ".implode(' and ', $where)."
             ),
-            usage as (
-                select key, count(*) as uses, max(created_at) as last_used_at from base group by key
+            used as (
+                select name_key, count(*) as uses, max(created_at) as last_used_at from base group by name_key
             ),
             spelling as (
-                select distinct on (key) key, clean as model
-                from (select key, clean, count(*) as n, max(created_at) as last from base group by key, clean) spellings
-                order by key, n desc, last desc
+                select name_key, clean as model,
+                    row_number() over (partition by name_key order by count(*) desc, max(created_at) desc, clean) as place
+                from base group by name_key, clean
             ),
             priced as (
-                select distinct on (key) key, total_price_cents, number, coalesce(approved_on, created_at::date) as used_on
+                select name_key, total_price_cents, number, coalesce(approved_on, date(created_at)) as used_on,
+                    row_number() over (partition by name_key order by (status = 'draft'), created_at desc, id desc) as place
                 from base
-                order by key, (status = 'draft'), created_at desc, id desc
             )
-            select spelling.model, priced.total_price_cents, priced.number, priced.used_on, usage.uses
-            from usage
-            join spelling on spelling.key = usage.key
-            join priced on priced.key = usage.key
+            select spelling.model, priced.total_price_cents, priced.number, priced.used_on, used.uses
+            from used
+            join spelling on spelling.name_key = used.name_key and spelling.place = 1
+            join priced on priced.name_key = used.name_key and priced.place = 1
             order by {$order}
             limit ?",
             [...$bindings, ...$orderBindings, $limit],
