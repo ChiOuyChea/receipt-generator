@@ -8,7 +8,7 @@ import { useSessionStore } from '../stores/sessionStore'
 import { useToConfirmStore } from '../stores/toConfirmStore'
 
 // Slim bar above every signed-in screen: sections on the left, the account menu on the right.
-// Today · Receipts · Order Histories · Products · Agreements · Customers · Team (owner), plan §5.1 and Phase 8 §4.6.
+// Today · Receipts · Agreements · Order Histories · Products · Customers · Team (owner), plan §5.1 and Phase 8 §4.6.
 
 const { t } = useI18n()
 const session = useSessionStore()

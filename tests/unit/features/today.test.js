@@ -362,7 +362,7 @@ describe('the top bar', () => {
     expect(wrapper.get('[data-today-badge]').text()).toBe('99+')
     expect(links[0].attributes('aria-label')).toBe('Today, 120 payments to confirm')
     expect(links[0].attributes('aria-current')).toBe('page')
-    expect(links.map((link) => link.text().replace(/\d+\+?$/, '').trim())).toEqual(['Today', 'Receipts', 'Order Histories', 'Products', 'Agreements', 'Customers'])
+    expect(links.map((link) => link.text().replace(/\d+\+?$/, '').trim())).toEqual(['Today', 'Receipts', 'Agreements', 'Order Histories', 'Products', 'Customers'])
     wrapper.unmount()
   })
 
